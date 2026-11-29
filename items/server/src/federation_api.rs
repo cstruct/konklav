@@ -49,6 +49,11 @@ const PARTIAL_COOKIE: Cookie = Cookie {
 };
 const LOGIN_MINUTES: i64 = 10;
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/login/oidc/{provider}/start", get(start))

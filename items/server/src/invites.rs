@@ -59,6 +59,11 @@ pub(crate) fn invites() -> OpenApiRouter<AppState> {
 /// Previewing and redeeming invites, paced; and making, listing and
 /// revoking a tenant's link-only invites, for a member holding
 /// `konklav:tenant:invite` there.
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn subject_documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn subject_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/invites/redeem", post(redeem_invite))

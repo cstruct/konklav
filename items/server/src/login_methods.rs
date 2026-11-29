@@ -14,6 +14,11 @@ use serde::Serialize;
 use crate::federation::Protocol;
 use crate::{AppState, cors};
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(methods))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new().route(
         "/login/methods",
@@ -23,7 +28,8 @@ pub fn routes() -> Router<AppState> {
     )
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = LoginMethods)]
 struct Methods {
     /// `POST /v1/login/password`, which every instance accepts.
     password: bool,
@@ -32,7 +38,8 @@ struct Methods {
     identity_providers: Vec<IdentityProvider>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = LoginMethodProvider)]
 struct IdentityProvider {
     id: String,
     /// What to call it, as in "Continue with GitHub".
@@ -44,8 +51,13 @@ struct IdentityProvider {
     start_url: String,
 }
 
-/// `GET /v1/login/methods`.
+/// Lists the sign-in methods.
+///
+/// The interactive sign-in methods this instance accepts, so a login
+/// application offers exactly those. Public, and readable from any origin.
 // r[impl authn.login.offered]
+#[utoipa::path(get, path = "/login/methods", operation_id = "login_methods", tag = "login",
+    responses((status = 200, body = Methods)))]
 async fn methods(State(state): State<AppState>) -> impl IntoResponse {
     let issuer = state.auth.issuer.trim_end_matches('/');
     let identity_providers = state

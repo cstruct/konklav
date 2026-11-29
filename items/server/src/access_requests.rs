@@ -63,6 +63,11 @@ impl Settings {
 
 /// A subject's own request for a tenant; and, for a member holding
 /// `konklav:tenant:admit` there, the tenant's requests to decide.
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn subject_documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn subject_routes() -> Router<AppState> {
     Router::new()
         .route(

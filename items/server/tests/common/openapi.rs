@@ -1,5 +1,5 @@
-//! Checks control-plane and relying responses against the committed API
-//! documents.
+//! Checks responses against the committed API documents of the three
+//! surfaces.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -10,13 +10,14 @@ use serde_json::Value;
 
 /// The committed API documents. No method and path is in both, so a
 /// request's operation is found in whichever has it.
-static DOCUMENTS: LazyLock<[Value; 2]> = LazyLock::new(|| {
+static DOCUMENTS: LazyLock<[Value; 3]> = LazyLock::new(|| {
     [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/openapi/control-plane.json"
         )),
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/openapi/relying.json")),
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/openapi/subject.json")),
     ]
     .map(|text| serde_json::from_str(text).expect("the API document is JSON"))
 });
@@ -47,8 +48,8 @@ pub fn check_batch(sent: Option<&Value>, answer: &Value) {
 
 /// Panics unless `body` matches what the API documents say the operation
 /// answering `method` and `uri` returns with `status`. Requests that match
-/// no documented operation, such as the subject-facing surface's, pass, and
-/// so do bodies that aren't JSON, such as the change feed's stream.
+/// no documented operation pass, and so do bodies that aren't JSON, such as
+/// the change feed's stream.
 // r[impl item.api.responses]
 pub fn check(method: &Method, uri: &str, status: StatusCode, body: &Value) {
     let path = uri.split('?').next().unwrap_or(uri);

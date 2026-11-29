@@ -138,6 +138,11 @@ fn is_app_name(app: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn routes(state: &AppState) -> Router<AppState> {
     let paced = Router::new()
         .route("/login-requests/native/token", post(token))

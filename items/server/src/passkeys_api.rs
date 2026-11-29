@@ -36,6 +36,11 @@ use crate::subject_api::{
 };
 use crate::{AppState, pacing};
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn routes(state: &AppState) -> Router<AppState> {
     let paced = Router::new()
         .route("/login/passkey/options", post(login_options))

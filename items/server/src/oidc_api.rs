@@ -52,6 +52,11 @@ pub(crate) const AUTHORIZE_COOKIE: Cookie = Cookie {
 pub(crate) const LOGIN_REQUEST_MINUTES: i64 = 10;
 pub(crate) const CODE_SECONDS: i64 = 60;
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+}
+
 pub fn routes(state: &AppState) -> Router<AppState> {
     // Browser apps registered as public clients call these directly.
     let cors = || middleware::from_fn_with_state(state.clone(), cors::clients);

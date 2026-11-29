@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::AuthContext;
 use crate::error::{ApiError, ErrorCode};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct IssuedToken {
     pub access_token: String,
     pub token_type: &'static str,

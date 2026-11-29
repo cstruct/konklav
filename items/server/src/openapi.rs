@@ -2,12 +2,15 @@
 
 use utoipa::openapi::extensions::ExtensionsBuilder;
 use utoipa::openapi::path::{Operation, PathItem};
-use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{ContentBuilder, Ref, ResponseBuilder};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{AppState, control_api, relying_api};
+use crate::{
+    AppState, access_requests, capabilities, control_api, federation_api, flows, invites,
+    login_methods, native_handoff, oidc_api, passkeys_api, relying_api, subject_api,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -31,6 +34,30 @@ struct ControlPlaneDoc;
 )]
 struct RelyingDoc;
 
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Konklav subject-facing surface",
+        description = "For people and software signing in to Konklav and managing their own sessions. Operations that name the `bearer` scheme take a Konklav access token, under the `DPoP` scheme with a DPoP proof when the session is bound to a DPoP key. Browser clients use the refresh cookie instead of a refresh token and must send `Origin` and `X-Konklav-Client`. The OAuth 2.0 and OpenID Connect endpoints under `/v1/oauth2/` follow their RFCs; discovery at `/.well-known/openid-configuration` lists them.",
+    ),
+    components(schemas(konklav_api::ErrorResponse))
+)]
+struct SubjectDoc;
+
+/// The login-request paths kept as deprecated aliases, and the paths they
+/// stand for.
+const DEPRECATED_ALIASES: [(&str, &str); 3] = [
+    ("/v1/oauth2/login-requests/{id}", "/v1/login-requests/{id}"),
+    (
+        "/v1/oauth2/login-requests/{id}/accept",
+        "/v1/login-requests/{id}/accept",
+    ),
+    (
+        "/v1/oauth2/login-requests/{id}/reject",
+        "/v1/login-requests/{id}/reject",
+    ),
+];
+
 /// Adds what every operation of a document shares: bearer authentication
 /// and the error envelope as the default response.
 struct Shared;
@@ -42,6 +69,7 @@ impl Modify for Shared {
             "bearer",
             SecurityScheme::Http(HttpBuilder::new().scheme(HttpAuthScheme::Bearer).build()),
         );
+
         let error = ResponseBuilder::new()
             .description("An error; branch on `error.code`")
             .content(
@@ -131,6 +159,62 @@ pub fn relying() -> String {
     openapi.to_pretty_json().expect("the document serializes")
 }
 
+/// The subject-facing surface's `OpenAPI` document, as pretty-printed JSON.
+///
+/// The surface's routes are served by their own routers, with layers this
+/// document doesn't describe; each module's `documented` router describes
+/// the same routes from the handlers' `#[utoipa::path]`, and a test checks
+/// the two name the same methods and paths.
+///
+/// # Panics
+///
+/// Never: the document is built from types that always serialize.
+// r[impl item.api.document]
+#[must_use]
+pub fn subject() -> String {
+    let documented = [
+        subject_api::documented(),
+        federation_api::documented(),
+        oidc_api::documented(),
+        native_handoff::documented(),
+        flows::documented(),
+        passkeys_api::documented(),
+        invites::subject_documented(),
+        access_requests::subject_documented(),
+        login_methods::documented(),
+        capabilities::documented(),
+    ];
+    let mut openapi = documented
+        .into_iter()
+        .fold(
+            OpenApiRouter::with_openapi(SubjectDoc::openapi()),
+            |doc, routes| doc.nest("/v1", routes),
+        )
+        .into_openapi();
+    for (alias, path) in DEPRECATED_ALIASES {
+        if let Some(item) = openapi.paths.paths.get(path) {
+            let mut item = item.clone();
+            for operation in operations(&mut item) {
+                operation.deprecated = Some(utoipa::openapi::Deprecated::True);
+                operation.operation_id = operation
+                    .operation_id
+                    .as_ref()
+                    .map(|id| format!("{id}_deprecated_alias"));
+            }
+            openapi.paths.paths.insert(alias.to_owned(), item);
+        }
+    }
+    Shared.modify(&mut openapi);
+    openapi
+        .components
+        .get_or_insert_with(Default::default)
+        .add_security_scheme(
+            "refresh_cookie",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("konklav_refresh"))),
+        );
+    openapi.to_pretty_json().expect("the document serializes")
+}
+
 #[cfg(test)]
 mod tests {
     /// The committed documents match the code. Rerun with
@@ -142,6 +226,7 @@ mod tests {
         for (file, generated) in [
             ("control-plane.json", super::control_plane()),
             ("relying.json", super::relying()),
+            ("subject.json", super::subject()),
         ] {
             let committed = format!("{}/openapi/{file}", env!("CARGO_MANIFEST_DIR"));
             let generated = generated + "\n";

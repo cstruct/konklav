@@ -1,0 +1,705 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Konklav subject-facing surface",
+    "description": "For people and software signing in to Konklav and managing their own sessions. Operations that name the `bearer` scheme take a Konklav access token, under the `DPoP` scheme with a DPoP proof when the session is bound to a DPoP key. Browser clients use the refresh cookie instead of a refresh token and must send `Origin` and `X-Konklav-Client`. The OAuth 2.0 and OpenID Connect endpoints under `/v1/oauth2/` follow their RFCs; discovery at `/.well-known/openid-configuration` lists them.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1.11.1"
+  },
+  "paths": {
+    "/v1/capabilities": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Lists the caller's capabilities.",
+        "description": "The control-plane capabilities the caller holds, so operator tools can\ntell what they may do before trying it.",
+        "operationId": "own_capabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnCapabilities"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/login/methods": {
+      "get": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Lists the sign-in methods.",
+        "description": "The interactive sign-in methods this instance accepts, so a login\napplication offers exactly those. Public, and readable from any origin.",
+        "operationId": "login_methods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginMethods"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/password": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Signs in with a password.",
+        "description": "Starts a session for the subject whose password credential has this\nlogin identifier. When the credential requires MFA, the token is\n`partial` and only completes MFA at `POST /v1/login/mfa`. Rate limited,\npaced, and refused alike whatever is wrong.",
+        "operationId": "login_password",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; a browser client gets the refresh token as a cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/secret-key": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Signs in a service principal.",
+        "description": "Service principals exchange a secret key for tokens. Native clients\nonly. Rate limited, paced, and refused alike whatever is wrong.",
+        "operationId": "login_secret_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretKeyLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/tenant": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Selects a tenant.",
+        "description": "Moves the caller's session into a tenant where the subject has an\nactive membership, and issues a token naming it.",
+        "operationId": "select_tenant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectTenant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/refresh": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Refreshes a session.",
+        "description": "Rotates the refresh token and issues a new access token. Native clients\nsend `refresh_token` in the body; browsers send the cookie and\n`X-Konklav-Client`. Presenting a rotated refresh token again ends the\nsession.",
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Omitted by browser clients",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "refresh_cookie": []
+          }
+        ]
+      }
+    },
+    "/v1/sign-out": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Signs out.",
+        "description": "Ends the caller's session, identified by an access token or, for\nbrowsers, the refresh cookie, which is cleared.",
+        "operationId": "sign_out",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required with the refresh cookie",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "refresh_cookie": []
+          }
+        ]
+      }
+    },
+    "/v1/sign-out/others": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Signs out everywhere else.",
+        "description": "Ends every other session of the caller's subject.",
+        "operationId": "sign_out_others",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ClientKindRequest": {
+        "type": "string",
+        "description": "Who receives the session: `browser` clients get the refresh token as an\n`HttpOnly` cookie and must send `Origin` and `X-Konklav-Client`;\n`native` clients get it in the body.",
+        "enum": [
+          "browser",
+          "native"
+        ]
+      },
+      "Cursor": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The position of an event in the change feed.\n\nCursors increase strictly with every event but may have gaps, so they are\nonly meaningful for ordering and resuming, never for counting."
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "For humans; it may change between releases."
+          },
+          "operation": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "For a failed batch: the failing operation's position, from zero.",
+            "minimum": 0
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "Stable, machine-readable error codes. Never rename a variant: add a new\none instead.",
+        "enum": [
+          "NOT_FOUND",
+          "METHOD_NOT_ALLOWED",
+          "INVALID_REQUEST",
+          "CONFLICT",
+          "SUBJECT_ERASED",
+          "PRECONDITION_FAILED",
+          "METADATA_TOO_LARGE",
+          "UNAUTHENTICATED",
+          "INVALID_CREDENTIALS",
+          "SESSION_ENDED",
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "OVERLOADED",
+          "SIGNING_KEY_UNAVAILABLE",
+          "CLAIMS_HOOK_UNAVAILABLE",
+          "INTERNAL",
+          "DATABASE_UNAVAILABLE",
+          "MIGRATIONS_PENDING"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "The body of every error response.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        }
+      },
+      "IssuedToken": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "token_kind",
+          "expires_in",
+          "session_id"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "token_kind": {
+            "$ref": "#/components/schemas/TokenKind"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginMethodProvider": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "start_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`oidc` or `github`."
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, as in \"Continue with GitHub\"."
+          },
+          "start_url": {
+            "type": "string",
+            "description": "Where to send the browser to sign in through it, with `return_to`\n(one of the provider's return URLs) and optionally `dpop_jkt`."
+          }
+        }
+      },
+      "LoginMethods": {
+        "type": "object",
+        "required": [
+          "password",
+          "passkeys",
+          "identity_providers"
+        ],
+        "properties": {
+          "identity_providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginMethodProvider"
+            }
+          },
+          "passkeys": {
+            "type": "boolean",
+            "description": "`POST /v1/login/passkey`, when passkeys are configured."
+          },
+          "password": {
+            "type": "boolean",
+            "description": "`POST /v1/login/password`, which every instance accepts."
+          }
+        }
+      },
+      "OwnCapabilities": {
+        "type": "object",
+        "required": [
+          "subject",
+          "capabilities"
+        ],
+        "properties": {
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectId"
+          }
+        }
+      },
+      "PasswordLogin": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "identifier",
+              "password"
+            ],
+            "properties": {
+              "identifier": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "properties": {
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A native client's refresh token; browsers send the cookie instead."
+          }
+        }
+      },
+      "SecretKeyLogin": {
+        "type": "object",
+        "required": [
+          "key_id",
+          "secret"
+        ],
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "description": "The secret key's id: the part of `key_id.secret` before the dot."
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "SelectTenant": {
+        "type": "object",
+        "required": [
+          "tenant"
+        ],
+        "properties": {
+          "tenant": {
+            "type": "string",
+            "description": "A tenant id, or `root`."
+          }
+        }
+      },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a session."
+      },
+      "SessionRequest": {
+        "type": "object",
+        "description": "What an interactive login asks of the session it starts: the kind of\nclient that receives it and the restrictive flags it should carry.\nPassword, email-link, phone-code and invite logins all take these.",
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ClientKindRequest"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Restrictive session flags the client asks for, from the catalog's\nrequestable ones."
+          }
+        }
+      },
+      "SignedOut": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SubjectId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a subject for its whole lifetime."
+      },
+      "TokenKind": {
+        "type": "string",
+        "description": "What an access token may be used for.",
+        "enum": [
+          "partial",
+          "identity",
+          "tenant",
+          "reset_password",
+          "invite"
+        ]
+      },
+      "TokenResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/IssuedToken"
+          },
+          {
+            "type": "object",
+            "required": [
+              "cursor"
+            ],
+            "properties": {
+              "cursor": {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              "refresh_token": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Only for native clients; browser clients get a cookie."
+              }
+            }
+          }
+        ],
+        "description": "A new access token, and for a native client its refresh token."
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "refresh_cookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "konklav_refresh"
+      }
+    }
+  }
+}
