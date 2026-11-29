@@ -391,3 +391,40 @@ async fn an_erasure_streams_live_and_is_still_listed_after_a_reset() {
         json!({"subjects": [event.data["payload"]], "next": null})
     );
 }
+
+// r[verify feed.kinds]
+#[tokio::test(flavor = "multi_thread")]
+async fn disabling_and_enabling_a_subject_emits_subject_changed() {
+    let app = TestApp::new().await;
+    let ada = app.human("ada@example.com", PASSWORD).await;
+    let consumer = app.service_token().await;
+
+    for action in ["disable", "enable"] {
+        let reply = app
+            .control(Method::POST, &format!("/v1/subjects/{ada}/{action}"), None)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+    }
+
+    let feed = app
+        .with_bearer(
+            Method::GET,
+            "/v1/events/batch?after=0&kinds=subject.changed",
+            &consumer,
+        )
+        .await;
+    assert_eq!(feed.status, StatusCode::OK, "{:?}", feed.body);
+    let states: Vec<_> = feed.body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["payload"]["subject"] == ada.as_str())
+        .map(|event| event["payload"]["state"].clone())
+        .collect();
+    assert_eq!(
+        states,
+        [json!("disabled"), json!("active")],
+        "{:?}",
+        feed.body
+    );
+}

@@ -461,9 +461,12 @@ Terms are introduced in dependency order: each definition only uses terms define
     - `scope.changed`
     - `signing_keys.changed`
     - `delivery.requested`
+    - `subject.erased`
     - `metadata.changed`
     - `invite.redeemed`
     - `access_request.changed`
+    - `subject.changed`
+    - `break_glass.used`
 
 - `outbox`
   - The database table where events are written and kept for a retention period.

@@ -50,9 +50,9 @@ fields you don't read. The relying core does the same.
 | [`subject.changed`](#subjectchanged) | A subject's state changes | Every service principal |
 | [`break_glass.used`](#break_glassused) | A session starts with a break-glass credential | Every service principal |
 
-The first eleven are the kinds `r[feed.kinds]` requires. `subject.changed`
-serves federation peering, and `break_glass.used` is required by
-`r[federation.break-glass]`.
+These are the kinds `r[feed.kinds]` requires. `subject.changed` serves
+federation peering, and `break_glass.used` is the audit trail
+`r[federation.break-glass]` asks for.
 
 ### `session.changed`
 
