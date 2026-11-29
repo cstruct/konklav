@@ -135,7 +135,7 @@ struct RefreshRequest {
 
 /// A new access token, and for a native client its refresh token.
 #[derive(Serialize, utoipa::ToSchema)]
-struct TokenResponse {
+pub(crate) struct TokenResponse {
     #[serde(flatten)]
     token: IssuedToken,
     /// Only for native clients; browser clients get a cookie.

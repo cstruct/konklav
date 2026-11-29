@@ -37,7 +37,24 @@ use crate::{AppState, capabilities, dpop, pacing, passkeys_api};
 
 /// The routes' `OpenAPI` description, for the subject-facing API document.
 pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
     utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(complete_mfa))
+        .routes(routes!(step_up))
+        .routes(routes!(start_email_link))
+        .routes(routes!(complete_email_link))
+        .routes(routes!(start_phone))
+        .routes(routes!(complete_phone))
+        .routes(routes!(start_reset))
+        .routes(routes!(complete_reset))
+        .routes(routes!(change_password))
+        .routes(routes!(list_factors))
+        .routes(routes!(enroll_totp))
+        .routes(routes!(enroll_email))
+        .routes(routes!(activate_factor))
+        .routes(routes!(send_factor_code))
+        .routes(routes!(remove_factor))
+        .routes(routes!(impersonate))
 }
 
 pub fn routes(state: &AppState) -> Router<AppState> {
@@ -73,8 +90,13 @@ const IMPERSONATION_MINUTES: i64 = 60;
 /// Failed TOTP checks allowed per factor, per window in seconds.
 pub(crate) const TOTP_LIMITS: [(i64, i64); 2] = [(10 * 60, 5), (24 * 60 * 60, 20)];
 
+/// The request was taken; whatever it sends goes out of band.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = ChallengeAccepted)]
+struct Accepted {}
+
 fn accepted() -> Response {
-    (StatusCode::ACCEPTED, Json(serde_json::json!({}))).into_response()
+    (StatusCode::ACCEPTED, Json(Accepted {})).into_response()
 }
 
 /// Treats a send refused by the rate limit as done. Starts for unknown
@@ -254,19 +276,41 @@ async fn redeem_code(
 
 // --- MFA ----------------------------------------------------------------------
 
-#[derive(Serialize)]
+/// An MFA factor as its subject sees it.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = MfaFactor)]
 struct FactorView {
     id: uuid::Uuid,
-    kind: FactorKind,
+    kind: FactorKindView,
+    /// Whether the factor has been activated; only active factors complete
+    /// MFA or step-up.
     active: bool,
     created_at: chrono::DateTime<Utc>,
+}
+
+/// The kind of an MFA factor.
+#[derive(Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = MfaFactorKind)]
+enum FactorKindView {
+    Totp,
+    EmailCode,
+}
+
+impl From<FactorKind> for FactorKindView {
+    fn from(kind: FactorKind) -> Self {
+        match kind {
+            FactorKind::Totp => Self::Totp,
+            FactorKind::EmailCode => Self::EmailCode,
+        }
+    }
 }
 
 impl From<&Factor> for FactorView {
     fn from(factor: &Factor) -> Self {
         Self {
             id: factor.id,
-            kind: factor.data.kind(),
+            kind: factor.data.kind().into(),
             active: factor.active,
             created_at: factor.created_at,
         }
@@ -310,9 +354,14 @@ async fn recent_own_session(
     Ok(session)
 }
 
-/// `GET /v1/mfa`: the subject's factors. A partial session sees only the
-/// active ones, to pick one for completing login.
+/// Lists MFA factors.
+///
+/// The caller's subject's factors. A partial session sees only the active
+/// ones, to pick one for completing login.
 // r[impl authn.mfa.partial-factors]
+#[utoipa::path(get, path = "/mfa", operation_id = "list_mfa_factors", tag = "mfa",
+    security(("bearer" = [])),
+    responses((status = 200, body = Vec<FactorView>)))]
 async fn list_factors(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -330,17 +379,25 @@ async fn list_factors(
     ))
 }
 
-#[derive(Serialize)]
+/// A new, inactive TOTP factor and its seed.
+#[derive(Serialize, utoipa::ToSchema)]
 struct TotpEnrollment {
     factor_id: uuid::Uuid,
     /// Base32 seed, shown once.
     secret: String,
+    /// The seed as an `otpauth://` URI, for authenticator apps.
     uri: String,
 }
 
-/// `POST /v1/mfa/totp`: registers an inactive TOTP factor, its seed bound
-/// to it.
+/// Enrolls a TOTP factor.
+///
+/// Registers an inactive TOTP factor, its seed bound to it; activate it
+/// with a code at `POST /v1/mfa/{id}/activate`. Needs a recent,
+/// non-impersonated session.
 // r[impl credential.mfa-seed.bound]
+#[utoipa::path(post, path = "/mfa/totp", operation_id = "enroll_totp_factor", tag = "mfa",
+    security(("bearer" = [])),
+    responses((status = 200, body = TotpEnrollment)))]
 async fn enroll_totp(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -373,13 +430,22 @@ async fn enroll_totp(
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = EmailFactorEnrollment)]
 struct EmailFactor {
+    /// Where the factor's codes are sent.
     email: String,
 }
 
-/// `POST /v1/mfa/email`: registers an inactive email-code factor and sends a
-/// code to activate it.
+/// Enrolls an email-code factor.
+///
+/// Registers an inactive email-code factor and sends a code to activate it
+/// with at `POST /v1/mfa/{id}/activate`. Needs a recent, non-impersonated
+/// session.
+#[utoipa::path(post, path = "/mfa/email", operation_id = "enroll_email_factor", tag = "mfa",
+    security(("bearer" = [])),
+    request_body = EmailFactor,
+    responses((status = 201, body = FactorView)))]
 async fn enroll_email(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -514,12 +580,22 @@ async fn verify_totp_locked(
     Ok(Ok(()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = MfaFactorActivation)]
 struct Code {
+    /// A code from the factor.
     code: String,
 }
 
-/// `POST /v1/mfa/{id}/activate`
+/// Activates an MFA factor.
+///
+/// Proves a code from a newly enrolled factor, which then completes MFA and
+/// step-up. Needs a recent, non-impersonated session.
+#[utoipa::path(post, path = "/mfa/{id}/activate", operation_id = "activate_mfa_factor", tag = "mfa",
+    params(("id" = uuid::Uuid, Path, description = "The factor")),
+    security(("bearer" = [])),
+    request_body = Code,
+    responses((status = 200, body = FactorView)))]
 async fn activate_factor(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -537,8 +613,14 @@ async fn activate_factor(
     Ok(Json(FactorView::from(&factor)))
 }
 
-/// `POST /v1/mfa/{id}/send`: sends a code for an email factor, during login
-/// (partial session) or step-up.
+/// Sends an MFA code.
+///
+/// Sends a code for an email factor, during login (partial session) or
+/// step-up. The relying system delivers it.
+#[utoipa::path(post, path = "/mfa/{id}/send", operation_id = "send_mfa_code", tag = "mfa",
+    params(("id" = uuid::Uuid, Path, description = "The email factor")),
+    security(("bearer" = [])),
+    responses((status = 202, body = Accepted)))]
 async fn send_factor_code(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -554,20 +636,39 @@ async fn send_factor_code(
     Ok(accepted())
 }
 
+/// Whether a factor was removed.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = MfaFactorRemoved)]
+struct FactorRemoved {
+    /// False when the subject had no such factor, or it was already
+    /// removed.
+    removed: bool,
+}
+
+/// Removes an MFA factor.
+///
+/// Needs a recent, non-impersonated session.
+#[utoipa::path(delete, path = "/mfa/{id}", operation_id = "remove_mfa_factor", tag = "mfa",
+    params(("id" = uuid::Uuid, Path, description = "The factor")),
+    security(("bearer" = [])),
+    responses((status = 200, body = FactorRemoved)))]
 async fn remove_factor(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<uuid::Uuid>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<FactorRemoved>, ApiError> {
     let mut conn = state.pool.get().await?;
     let session = recent_own_session(&state, &mut conn, &headers).await?;
     let removed = mfa::remove(&mut conn, session.subject_id, id).await?;
-    Ok(Json(serde_json::json!({"removed": removed})))
+    Ok(Json(FactorRemoved { removed }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = MfaLogin)]
 struct FactorCode {
+    /// One of the subject's active factors.
     factor_id: uuid::Uuid,
+    /// A code from that factor.
     code: String,
 }
 
@@ -580,9 +681,17 @@ struct TokenBody {
     cursor: Cursor,
 }
 
-/// `POST /v1/login/mfa`: proves one factor in a partial session. Once the
-/// credential's required number of factors is proven, the session becomes
-/// an identity session and gets its refresh token.
+/// Completes MFA.
+///
+/// Proves one factor in a partial session. Once the credential's required
+/// number of factors is proven, the session becomes an identity session
+/// and gets its refresh token: in the body for a native client, as a
+/// cookie for a browser. Until then the new token is still `partial`.
+#[utoipa::path(post, path = "/login/mfa", operation_id = "complete_mfa", tag = "mfa",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required for a browser client's session")),
+    security(("bearer" = [])),
+    request_body = FactorCode,
+    responses((status = 200, body = crate::subject_api::TokenResponse)))]
 async fn complete_mfa(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -653,18 +762,32 @@ fn ended_if_gone(error: StoreError) -> ApiError {
     }
 }
 
-#[derive(Deserialize)]
+/// What a step-up proves: `factor_id` and `code`, `password`, or
+/// `ceremony` and `passkey`.
+#[derive(Deserialize, utoipa::ToSchema)]
 struct StepUpRequest {
+    /// One of the subject's active MFA factors, with `code`.
     factor_id: Option<uuid::Uuid>,
+    /// A code from `factor_id`.
     code: Option<String>,
+    /// The subject's password.
     password: Option<String>,
     /// From `POST /v1/step-up/passkey/options`, with `passkey`.
     ceremony: Option<String>,
+    /// The browser's WebAuthn assertion (`PublicKeyCredential`).
+    #[schema(value_type = Option<Object>)]
     passkey: Option<webauthn_rs::prelude::PublicKeyCredential>,
 }
 
-/// `POST /v1/step-up`: proves a factor, the password or a passkey again
-/// within the current session, refreshing its authentication time.
+/// Steps up.
+///
+/// Proves a factor, the password or a passkey again within the current
+/// session, refreshing its authentication time, and returns a new access
+/// token. A password guess counts toward the login rate limit.
+#[utoipa::path(post, path = "/step-up", operation_id = "step_up", tag = "step-up",
+    security(("bearer" = [])),
+    request_body = StepUpRequest,
+    responses((status = 200, body = crate::subject_api::TokenResponse)))]
 async fn step_up(
     State(state): State<AppState>,
     address: ClientAddress,
@@ -763,13 +886,21 @@ async fn verify_password_of(
 
 // --- Passwordless login -------------------------------------------------------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = EmailLinkStart)]
 struct StartEmailLink {
+    /// The email-link credential's login identifier.
     email: String,
 }
 
-/// `POST /v1/login/email-link/start`: always accepted, so the response
-/// reveals nothing about which addresses exist.
+/// Sends a login link.
+///
+/// Sends a link to the address if it is an email-link credential's login
+/// identifier. Always accepted, so the response reveals nothing about which
+/// addresses exist.
+#[utoipa::path(post, path = "/login/email-link/start", operation_id = "start_email_link_login", tag = "login",
+    request_body = StartEmailLink,
+    responses((status = 202, body = Accepted)))]
 async fn start_email_link(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<StartEmailLink>,
@@ -801,21 +932,29 @@ async fn start_email_link(
     Ok(accepted())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = EmailLinkLogin)]
 struct CompleteLink {
+    /// The token from the link.
     token: String,
     #[serde(flatten)]
     session: SessionRequest,
 }
 
-/// `POST /v1/login/email-link/complete`: the request that redeems the link
-/// says which client the session is for and which flags it carries, not
-/// the one that asked for the link, because the link may be opened in
-/// another browser or app. Restrictive flags only narrow a session, so
-/// letting the redeeming client choose them gives it nothing an unflagged
-/// login wouldn't; flags a session must always carry belong on the
-/// credential.
+/// Signs in with a login link.
+///
+/// Redeems the link's token and starts a session. The request that redeems
+/// the link says which client the session is for and which flags it
+/// carries, not the one that asked for the link, because the link may be
+/// opened in another browser or app. Restrictive flags only narrow a
+/// session, so letting the redeeming client choose them gives it nothing
+/// an unflagged login wouldn't; flags a session must always carry belong on
+/// the credential.
 // r[impl authn.login.session-request]
+#[utoipa::path(post, path = "/login/email-link/complete", operation_id = "complete_email_link_login", tag = "login",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body = CompleteLink,
+    responses((status = 200, body = crate::subject_api::TokenResponse, description = "Signed in; a browser client gets the refresh token as a cookie")))]
 async fn complete_email_link(
     State(state): State<AppState>,
     dpop::Bound(dpop_jkt): dpop::Bound,
@@ -839,11 +978,21 @@ async fn complete_email_link(
     .await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PhoneCodeStart)]
 struct StartPhone {
+    /// The phone-code credential's login identifier.
     phone: String,
 }
 
+/// Sends a login code.
+///
+/// Sends a code by SMS if the number is a phone-code credential's login
+/// identifier. Always accepted, so the response reveals nothing about which
+/// numbers exist.
+#[utoipa::path(post, path = "/login/phone/start", operation_id = "start_phone_login", tag = "login",
+    request_body = StartPhone,
+    responses((status = 202, body = Accepted)))]
 async fn start_phone(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<StartPhone>,
@@ -875,19 +1024,29 @@ async fn start_phone(
     Ok(accepted())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PhoneCodeLogin)]
 struct CompletePhone {
+    /// The number the code was sent to.
     phone: String,
+    /// The code from the SMS.
     code: String,
     #[serde(flatten)]
     session: SessionRequest,
 }
 
-/// `POST /v1/login/phone/complete`: a guess at a code is a login attempt,
-/// counted against the phone number and the client address like a guess at
-/// a password, whether or not the number has a code outstanding.
+/// Signs in with a login code.
+///
+/// Redeems the code sent to the number and starts a session. A guess at a
+/// code is a login attempt, counted against the phone number and the client
+/// address like a guess at a password, whether or not the number has a code
+/// outstanding.
 // r[impl authn.login.session-request]
 // r[impl authn.login.rate-limit]
+#[utoipa::path(post, path = "/login/phone/complete", operation_id = "complete_phone_login", tag = "login",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body = CompletePhone,
+    responses((status = 200, body = crate::subject_api::TokenResponse, description = "Signed in; a browser client gets the refresh token as a cookie")))]
 async fn complete_phone(
     State(state): State<AppState>,
     dpop::Bound(dpop_jkt): dpop::Bound,
@@ -918,12 +1077,21 @@ async fn complete_phone(
 
 // --- Passwords ------------------------------------------------------------------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasswordResetStart)]
 struct StartReset {
+    /// The password credential's login identifier.
     identifier: String,
 }
 
-/// `POST /v1/password-reset/start`: always accepted.
+/// Sends a password reset link.
+///
+/// Sends a reset link by email if the identifier is a password credential's.
+/// Always accepted, so the response reveals nothing about which identifiers
+/// exist.
+#[utoipa::path(post, path = "/password-reset/start", operation_id = "start_password_reset", tag = "passwords",
+    request_body = StartReset,
+    responses((status = 202, body = Accepted)))]
 async fn start_reset(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<StartReset>,
@@ -993,22 +1161,37 @@ async fn replace_password(
     Ok(credentials::inherit_restrictions(conn, new.id, old).await?)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasswordResetCompletion)]
 struct CompleteReset {
+    /// The token from the reset link.
     token: String,
+    /// The new password.
     password: String,
 }
 
-/// `POST /v1/password-reset/complete`: sets a new password and ends every
-/// session of the subject. The token is checked before the password is
-/// hashed, so only someone holding a usable token can take a hashing slot,
-/// and again when it is consumed with the change.
+/// The event-feed position after a password change.
+#[derive(Serialize, utoipa::ToSchema)]
+struct PasswordChanged {
+    /// The last event the change wrote, if any.
+    cursor: Option<Cursor>,
+}
+
+/// Resets a password.
+///
+/// Sets a new password and ends every session of the subject. The token is
+/// checked before the password is hashed, so only someone holding a usable
+/// token can take a hashing slot, and again when it is consumed with the
+/// change.
 // r[impl authn.reset-password]
 // r[impl authn.reset-password.token-first]
+#[utoipa::path(post, path = "/password-reset/complete", operation_id = "complete_password_reset", tag = "passwords",
+    request_body = CompleteReset,
+    responses((status = 200, body = PasswordChanged)))]
 async fn complete_reset(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<CompleteReset>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<PasswordChanged>, ApiError> {
     check_password(&body.password)?;
     check_link(
         &mut *state.pool.get().await?,
@@ -1040,22 +1223,33 @@ async fn complete_reset(
             Ok(events::last_in_transaction(conn).await?)
         })
         .await?;
-    Ok(Json(serde_json::json!({"cursor": cursor})))
+    Ok(Json(PasswordChanged { cursor }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasswordChange)]
 struct ChangePassword {
+    /// The current password.
     current: String,
+    /// The new password.
     new: String,
 }
 
-/// `POST /v1/password/change`: keeps the caller's session, ends the others.
+/// Changes the password.
+///
+/// Replaces the caller's password credential, keeping the caller's session
+/// and ending the subject's others. A wrong current password counts toward
+/// the login rate limit. Not for impersonated sessions.
+#[utoipa::path(post, path = "/password/change", operation_id = "change_password", tag = "passwords",
+    security(("bearer" = [])),
+    request_body = ChangePassword,
+    responses((status = 200, body = PasswordChanged)))]
 async fn change_password(
     State(state): State<AppState>,
     address: ClientAddress,
     headers: HeaderMap,
     ApiJson(body): ApiJson<ChangePassword>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<Json<PasswordChanged>, ApiError> {
     check_password(&body.new)?;
     let session = own_session(&state, &mut *state.pool.get().await?, &headers).await?;
     // No connection is held while the passwords are hashed.
@@ -1078,22 +1272,31 @@ async fn change_password(
             Ok(events::last_in_transaction(conn).await?)
         })
         .await?;
-    Ok(Json(serde_json::json!({"cursor": cursor})))
+    Ok(Json(PasswordChanged { cursor }))
 }
 
 // --- Impersonation --------------------------------------------------------------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = ImpersonationRequest)]
 struct Impersonate {
+    /// The person to act as.
     subject: SubjectId,
     /// Optionally start directly in one of the target's tenants.
     tenant: Option<String>,
 }
 
-/// `POST /v1/impersonate`: starts a time-bounded session as another subject.
-/// Its tokens carry the caller in `act`, and it ends with the caller's
-/// session.
+/// Impersonates a person.
+///
+/// Starts a time-bounded session as another active person, for a caller
+/// with the impersonation capability. Its tokens carry the caller in `act`,
+/// it keeps the caller's session flags, and it ends with the caller's
+/// session. It gets no refresh token.
 // r[impl authn.impersonation.actor-chain]
+#[utoipa::path(post, path = "/impersonate", operation_id = "impersonate", tag = "impersonation",
+    security(("bearer" = [])),
+    request_body = Impersonate,
+    responses((status = 200, body = crate::subject_api::TokenResponse)))]
 async fn impersonate(
     State(state): State<AppState>,
     headers: HeaderMap,
