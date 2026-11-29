@@ -155,6 +155,34 @@ await client.imports.subjects({"subjects": [{"id": person, "kind": "human"}]})
 `client.request(method, path, json=..., params=...)` sends anything else
 and returns the decoded body.
 
+Every method, by namespace, with the operation it sends. Paths are
+relative to `/v1`, and each `{...}` is a path argument, in order. The sync
+client in `konklav_control_plane.sync` has the same namespaces and methods.
+A batch has the namespaces with writes, and only their writes: every
+method but the `GET` ones, `iter`, `explain.decision` and `batches.apply`.
+
+| Namespace | Methods |
+|---|---|
+| `tenants` | `list`: `GET /tenants`<br>`iter`: every page of `list`<br>`get`: `GET /tenants/{id}`<br>`create`: `PUT /tenants/{id}`<br>`set_facts`: `PUT /tenants/{id}/facts`<br>`set_state`: `PUT /tenants/{id}/state`<br>`set_key`: `PUT /tenants/{id}/key`<br>`patch_metadata`: `PATCH /tenants/{id}/metadata` |
+| `memberships` | `list`: `GET /tenants/{id}/memberships`<br>`get`: `GET /memberships/{id}`<br>`create`: `PUT /memberships/{id}`<br>`end`: `POST /memberships/{id}/end`<br>`set_facts`: `PUT /memberships/{id}/facts`<br>`patch_metadata`: `PATCH /memberships/{id}/metadata` |
+| `subjects` | `list`: `GET /subjects`<br>`iter`: every page of `list`<br>`get`: `GET /subjects/{id}`<br>`personal_data`: `GET /subjects/{id}/personal-data`<br>`create`: `PUT /subjects/{id}`<br>`disable`: `POST /subjects/{id}/disable`<br>`enable`: `POST /subjects/{id}/enable`<br>`erase`: `POST /subjects/{id}/erase`<br>`patch_metadata`: `PATCH /subjects/{id}/metadata` |
+| `credentials` | `create`: `POST /subjects/{id}/credentials`<br>`revoke`: `POST /credentials/{id}/revoke`<br>`replace_password`: `POST /credentials/{id}/replace`<br>`rotate_slot`: `POST /credentials/{id}/slots/{slot}/rotate`<br>`set_slot_expiry`: `PUT /credentials/{id}/slots/{slot}/expiry`<br>`set_break_glass`: `PUT /credentials/{id}/break-glass`<br>`set_session_flags`: `PUT /credentials/{id}/session-flags`<br>`patch_metadata`: `PATCH /credentials/{id}/metadata` |
+| `sessions` | `list`: `GET /sessions`<br>`iter`: every page of `list`<br>`get`: `GET /sessions/{id}`<br>`revoke`: `POST /sessions/revoke` |
+| `signing_keys` | `list`: `GET /signing-keys`<br>`revoke`: `POST /signing-keys/{kid}/revoke` |
+| `catalog` | `get`: `GET /catalog`<br>`put`: `PUT /catalog` |
+| `templates` | `list`: `GET /templates`<br>`get`: `GET /templates/{key}`<br>`put`: `PUT /templates/{key}`<br>`patch_metadata`: `PATCH /templates/{key}/metadata` |
+| `roles` | `list`: `GET /tenants/{id}/roles`<br>`get`: `GET /tenants/{id}/roles/{key}`<br>`put`: `PUT /tenants/{id}/roles/{key}`<br>`delete`: `DELETE /tenants/{id}/roles/{key}`<br>`patch_metadata`: `PATCH /tenants/{id}/roles/{key}/metadata` |
+| `assignments` | `assign_to_membership`: `POST /memberships/{id}/assignments`<br>`assign_global`: `POST /subjects/{id}/global-assignments`<br>`list_global`: `GET /subjects/{id}/global-assignments`<br>`unassign`: `DELETE /assignments/{id}` |
+| `entitlements` | `get`: `GET /subjects/{id}/entitlements` |
+| `explain` | `entitlement`: `GET /subjects/{id}/explain`<br>`decision`: `POST /subjects/{id}/explain-decision` |
+| `shares` | `list`: `GET /tenants/{id}/shares`<br>`get`: `GET /shares/{id}`<br>`offer`: `PUT /shares/{id}`<br>`accept`: `POST /shares/{id}/accept`<br>`revoke`: `POST /shares/{id}/revoke`<br>`patch_metadata`: `PATCH /shares/{id}/metadata` |
+| `registered_scopes` | `change`: `POST /registered-scopes`<br>`record`: `PUT /registered-scopes/{kind}/{id}`<br>`remove`: `DELETE /registered-scopes/{kind}/{id}` |
+| `access_requests` | `list`: `GET /access-requests`<br>`iter`: every page of `list`<br>`get`: `GET /access-requests/{id}`<br>`approve`: `POST /access-requests/{id}/approve`<br>`deny`: `POST /access-requests/{id}/deny` |
+| `invites` | `create`: `POST /invites`<br>`list`: `GET /invites`<br>`iter`: every page of `list`<br>`get`: `GET /invites/{id}`<br>`revoke`: `POST /invites/{id}/revoke`<br>`patch_metadata`: `PATCH /invites/{id}/metadata` |
+| `oidc_clients` | `list`: `GET /oidc/clients`<br>`get`: `GET /oidc/clients/{id}`<br>`put`: `PUT /oidc/clients/{id}`<br>`disable`: `DELETE /oidc/clients/{id}`<br>`new_secret`: `POST /oidc/clients/{id}/secret`<br>`patch_metadata`: `PATCH /oidc/clients/{id}/metadata` |
+| `imports` | `subjects`: `POST /import/subjects`<br>`credentials`: `POST /import/credentials`<br>`mfa_factors`: `POST /import/mfa-factors`<br>`sessions`: `POST /import/sessions` |
+| `batches` | `apply`: `POST /batch` |
+
 ### Metadata
 
 Subjects, credentials, invites, tenants, memberships, shares, OIDC clients,

@@ -50,6 +50,36 @@ decision = await client.decide(token, {"scopes": [{"kind": "project", "id": proj
 
 `audiences` are the token audiences this relying system accepts, such as Konklav's own (`api`) and an OIDC client's (`app`); `audience="api"` is short for one. A token verifies for any of them, also through the check API, and `AccessToken.aud` says which it carried.
 
+The constructor takes only keyword arguments. Besides those above:
+
+- `http=` takes an `httpx.AsyncClient` the application owns, such as one with its own transport, proxy or TLS settings. Without one the client makes its own with a 10 s timeout.
+- `on_erasure=` takes the erasure handler ([Erasure](#erasure)).
+- Any other keyword tunes the relying core and goes to its `Config` unchanged, such as `entitlement_ttl_ms=60_000` or `missed_heartbeats=5`. The keys, their defaults and their meaning are in the relying core's [Config tuning](../relying/README.md#config-tuning) table.
+
+### Client methods
+
+Every public method and property of `RelyingClient`. The `async` ones are awaited. Methods that decide or verify raise `KonklavError` when no answer can be reached; callers must deny.
+
+| Method | Meaning |
+|---|---|
+| `start()` | Start following the change feed and refreshing caches in the background. |
+| `stop()` | Cancel the background tasks and wait for them to end. It doesn't close the `httpx` client. |
+| `audiences` | Property: the accepted audiences, as a `frozenset[str]`. |
+| `is_trusted() -> bool` | Whether the core trusts its caches now, so decisions are local rather than through the check API. Not async. |
+| `decide(token, requirements)` | Decide requirements for a bearer token; returns the decision JSON. |
+| `decide_request(*, authorization, dpop, method, url, requirements)` | `decide` for a request's raw headers, bearer or DPoP. |
+| `decide_for_subject(subject, tenant, requirements)` | Decide for a subject in a tenant without a token. |
+| `verify(token)` | Verify a bearer token and its session; returns its claims, or `None` if it isn't valid. |
+| `verify_request(*, authorization, dpop, method, url)` | `verify` for a request's raw headers; raises `InvalidDpopProof`. |
+| `accept_request(*, authorization, dpop, method, url)` | Verify a request once and return an `AcceptedRequest`, or `None`. |
+| `decide_accepted(accepted, requirements, *, route=False)` | Decide for an accepted request, as often as it needs. |
+| `release_accepted(accepted)` | End an accepted request's presentation once it is answered. Not async. |
+| `decide_typed`, `decide_request_typed`, `decide_for_subject_typed`, `decide_accepted_typed`, `verify_typed`, `verify_request_typed` | The same, returning a `Decision` or an `AccessToken` ([Typed results](#typed-results)). |
+| `entitlements(subject, tenant)` | The entitlement set of a subject in a tenant, or its global set when `tenant` is `None`. From the cache when it can, else from `/v1/entitlements`. |
+| `events(after, kinds=None, limit=100)` | A page of the change feed after a cursor: `{"events": [...], "next": cursor, "reset": bool}`. For consumers that keep their own cursor, such as a delivery worker. |
+| `erased_subjects(since=None)` | Every subject erased at or after `since` (Unix seconds), or ever, as `Erased`. |
+| `await_cursor(cursor, timeout=5.0) -> bool` | Wait until the client reflects every change up to `cursor`; `False` on timeout. |
+
 For sender-constrained (DPoP) tokens, `decide_request` and `verify_request` take the request's raw `Authorization` and `DPoP` headers, its method, and the public URL the client addressed (behind a proxy, not the upstream one). A deny with reason `invalid_dpop_proof`, or `InvalidDpopProof` from `verify_request`, should be answered with 401 and `WWW-Authenticate: DPoP error="invalid_dpop_proof"`.
 
 A request's DPoP proof is answered once, so a host that needs the verified token before it can state the requirements doesn't call `verify_request` and then `decide_request`. Instead it calls `accept_request`, which verifies the token, its session and its proof and returns an `AcceptedRequest` with the `AccessToken`, then decides with `decide_accepted` (or `decide_accepted_typed`), as often as the request needs. Each decision rechecks the session but not the proof. Once the request is answered, `release_accepted` ends the presentation, which otherwise lasts as long as its proof is fresh.

@@ -68,6 +68,34 @@ Out of scope:
 - The meaning of a relying system's resources: scope resolvers map them to
   scopes.
 
+## Public interface
+
+Every name `konklav_fastapi` exports (`__all__`):
+
+| Name | What it is |
+|---|---|
+| `KonklavRoutes` | The application's configuration. `install(app)` installs it once; `validate(app)` runs startup validation on its own. |
+| `RoutePolicy` | A `Policy` that is also a FastAPI `Depends`, with `override(...)` and `public()`. |
+| `RoutePolicyFields` | The `TypedDict` of fields `RoutePolicy.override` takes: `Policy`'s and `audiences`. |
+| `RoutePolicyError` | A `ValueError`: startup validation found routes whose policies can't be evaluated, listing each and why. Also raised for a request to a route without a `RoutePolicy`, and for `RequestDecider` on a public route. |
+| `ResolvedScope` | What a scope resolver may return: the scope's `id`, and optionally the `kind` the decision uses and the owner `tenant` of another tenant's scope. |
+| `ScopeResolver` | The type of a scope resolver: `(connection, token) -> str \| ResolvedScope`, async. |
+| `RouteTenantResolver` | The type of `route_tenant`: `(connection, token) -> str \| None`, async. |
+| `TokenHook` | The type of a hook run on every verified token: `(connection, token) -> None`, async. |
+| `CurrentToken`, `IdentityToken`, `TenantToken` | Injected `AccessToken`s: any kind the route admits, an `identity` token, a `tenant` token. |
+| `OptionalToken`, `OptionalTokenOfAnyKind` | Injected `AccessToken \| None`. On a public route the first is only a signed-in subject's token; the second is a valid token of any kind, so check its `knd`. |
+| `RequestDecider`, `Decider` | The injected decider for further requirements of a request, and its class (`token`, `decide`, `decide_typed`). |
+| `KonklavDenied` | The base of every outcome but an allow, with `status_code`, `code`, `headers` and `body()`. |
+| `Unauthenticated`, `Forbidden`, `StepUpRequired`, `KonklavUnavailable` | The outcomes: 401, 403, 401 with a step-up challenge, 503. |
+| `handle_denied` | The default `KonklavDenied` handler: the status, headers and a JSON body, or a websocket close with 1008. `install` registers it. |
+| `handle_rate_limited` | The default `RateLimited` handler: 429 with a jittered `Retry-After`, or a websocket close with 1013. `install` registers it. |
+| `RouteRateLimit` | A dependency adding one event per request to a `RateLimit` ([Rate limits](#rate-limits)). |
+| `RoutePacing`, `PacingMiddleware` | Pacing for routes and for paths ([Pacing](#pacing)). |
+
+To answer differently, register your own handler for `KonklavDenied` (or a
+subclass) or `RateLimited` after `install`. A handler can reuse
+`handle_denied` or `handle_rate_limited` for the cases it doesn't change.
+
 ## Relationships
 
 | Software item | Relationship |

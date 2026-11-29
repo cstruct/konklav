@@ -10,7 +10,7 @@ the repository's own tests and tooling aren't listed; see
 |---|---|
 | `KONKLAV_CONFIG` | The config file, instead of `--config`. The container image sets it to `/etc/konklav/config.styx`. |
 | `KONKLAV_SECRETS` | The secrets file, instead of `--secrets`. The container image sets it to `/etc/konklav/secrets.styx`. |
-| `KONKLAV__<SECTION>__<KEY>` | Overrides one configuration setting, such as `KONKLAV__LISTEN__SUBJECT=0.0.0.0:8080` or `KONKLAV__TELEMETRY__LOGS__LEVEL=debug`. It wins over both files. Secret settings can't be set this way. See [configuration](configuration.md#sources). |
+| `KONKLAV__<SECTION>__<KEY>` | Overrides one configuration setting, such as `KONKLAV__LISTEN__SUBJECT=0.0.0.0:8080` or `KONKLAV__TELEMETRY__LOGS__LEVEL=debug`. It wins over both files. Only single values can be set this way, not lists or sections, and secret settings can't be set at all. See [configuration](configuration.md#sources). |
 | `RUST_LOG` | Overrides `telemetry.logs.level`. |
 | `OTEL_EXPORTER_OTLP_*` | The standard OpenTelemetry exporter settings, used for whatever `telemetry.otlp` and the per-signal `endpoint`s leave out. |
 | `OTEL_RESOURCE_ATTRIBUTES` | More resource attributes, next to `telemetry.resource`. |
@@ -29,7 +29,7 @@ key-file paths in the config are relative to it.
 
 | Variable | Meaning |
 |---|---|
-| `KONKLAV_PROFILE` | The profile to use, instead of `--profile`. |
+| `KONKLAV_PROFILE` | The profile to use when `--profile` isn't given. |
 | `KONKLAV_CONFIG_DIR` | The directory holding the CLI's `config.styx`, instead of the platform's configuration directory. |
 | `KONKLAV_SECRET_KEY` | The secret of the key named by `konklav login --secret-key KEY_ID`. Without it, the secret is read from the first line of standard input. |
 

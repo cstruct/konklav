@@ -131,7 +131,7 @@ fn app(client: RelyingClient) -> Result<Router, Box<dyn std::error::Error>> {
 // axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
 ```
 
-`RelyingClient` must be started (`client.start()`) before serving.
+`RelyingClient` must be started (`client.start()`) before serving. [`konklav-relying-client`](../relying-client/README.md#usage) shows how to construct one from a `ClientConfig`.
 
 ### Merging
 

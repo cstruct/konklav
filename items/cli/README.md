@@ -51,6 +51,68 @@ Out of scope:
   The file holds no secrets.
 - The library (`src/lib.rs`): `Context`, `Session` with the typed calls of `control`, `BrowserLogin`, and the password and secret-key logins. The binary is built from it, and the server's tests drive it.
 
+### Flag reference
+
+This matches `konklav <command> --help`. A `TENANT` is an id, a key or `root`, except that `explain --tenant` takes an id or a key and `sessions revoke` takes only ids.
+
+Global flags, accepted by every command:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--profile NAME` | `KONKLAV_PROFILE`, else the default profile | The profile to use |
+| `--json` | off | Print the result as JSON, and nothing else, on standard output |
+| `-h`, `--help` | | Print help |
+| `-V`, `--version` | | Print the version (top level only) |
+
+`konklav login`:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--url URL` | the profile's | The issuer. Saves the profile; needed the first time |
+| `--control-url URL` | the issuer | The control plane's base URL, when it isn't the issuer |
+| `--credential-store keyring\|file` | `keyring` | Where the key and tokens are kept; `file` is readable only by you |
+| `--password` | off | Sign in with a password at the terminal instead of the browser. Conflicts with `--secret-key` |
+| `--identifier ID` | asked for | The login identifier. Needs `--password` |
+| `--password-stdin` | off | Read the password from the first line of standard input. Needs `--password` |
+| `--secret-key KEY_ID` | | Sign in a service principal. The secret comes from `KONKLAV_SECRET_KEY` or the first line of standard input |
+| `--no-browser` | off | Print the sign-in URL instead of opening a browser. Conflicts with `--password` and `--secret-key` |
+
+`logout` and `whoami` take only the global flags.
+
+`konklav api METHOD PATH`, with `PATH` starting with `/v1`:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-d`, `--data JSON` | no body | The JSON body: inline, `@file`, or `@-` for standard input |
+| `--subject` | off | Send the request to the subject-facing surface instead of the control plane |
+
+Every `list` that pages takes `--before ID` (continue after this id, the `next` of the previous page) and `--limit N` (at most this many). Both default to the server's.
+
+| Command | Arguments and flags |
+|---|---|
+| `tenants list` | `--parent TENANT` (only its children), `--before`, `--limit` |
+| `tenants get\|suspend\|activate` | `TENANT` |
+| `tenants create` | `--parent TENANT` (default `root`), `--key KEY`, `--facts JSON` (an object), `--template KEY` (repeat for more) |
+| `subjects list` | `--kind human\|service`, `--identifier ID` (only the subject with this login identifier), `--before`, `--limit` |
+| `subjects get\|disable\|enable` | `SUBJECT` |
+| `subjects create` | `--kind human\|service` (required) |
+| `invites list` | `--tenant TENANT` (only invites to it), `--before`, `--limit` |
+| `invites get\|revoke` | `INVITE` |
+| `invites create` | `--email ADDRESS` (without it, a link whose token is printed once), `--tenant TENANT`, `--role KEY` (repeat for more), `--expires-in-hours N` (default `72`) |
+| `roles list` | `TENANT` |
+| `roles get\|delete` | `TENANT KEY` |
+| `roles put` | `TENANT KEY`, `-d`, `--data JSON` (required: inline, `@file` or `@-`) |
+| `assignments list` | `SUBJECT` (its global assignments) |
+| `assignments add` | `--subject SUBJECT` (globally) or `--membership MEMBERSHIP`, one of them required; `--role KEY` (required); `--scope JSON` |
+| `assignments remove` | `ASSIGNMENT` |
+| `sessions list` | `--subject SUBJECT`, `--active` (only sessions that haven't ended), `--before`, `--limit` |
+| `sessions get` | `SESSION` |
+| `sessions revoke` | `--session`, `--subject`, `--credential`, `--tenant`, `--membership` (each an id), `--reason TEXT` (recorded with the revocation) |
+| `explain` | `SUBJECT ACTION`, `--tenant TENANT` (an id or a key) |
+| `batch apply` | `FILE` (`@-` for standard input), `--idempotency-key KEY` (made unless given here or in the file) |
+
+Environment variables: `--profile` reads `KONKLAV_PROFILE`, and the flag wins when both are set. `login --secret-key` reads its secret from `KONKLAV_SECRET_KEY`. `KONKLAV_CONFIG_DIR` moves the configuration directory.
+
 ## Relationships
 
 ### Dependency summary
@@ -80,6 +142,16 @@ konklav tenants create --key acme-north
 konklav invites create --email ada@example.com --tenant acme-north --role member
 konklav explain 0193a2f1-7c1e-7000-8000-000000000000 docs:read --tenant acme-north
 konklav api GET /v1/catalog
+```
+
+A session that gives a subject a global role and checks it. A global role belongs to the root tenant:
+
+```sh
+konklav login --url https://id.example --password --identifier ops@example.com
+konklav tenants create --key acme-north --facts '{"region": "eu"}'
+konklav roles put root reader --data '{"policies": [{"action": "docs:read", "effect": "allow"}]}'
+konklav assignments add --subject 0193a2f1-7c1e-7000-8000-000000000000 --role reader
+konklav explain 0193a2f1-7c1e-7000-8000-000000000000 docs:read --tenant acme-north
 ```
 
 When the control plane has a base URL of its own, give it at login. That URL must be one of the server's `tokens.dpop_urls`, since proofs name it:

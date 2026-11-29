@@ -17,7 +17,8 @@ every problem in any of them is reported at once:
 2. the secrets file, `--secrets` or `KONKLAV_SECRETS`
 3. `KONKLAV__*` environment variables: the path in upper case with `__`
    between parts, such as `KONKLAV__LISTEN__SUBJECT=0.0.0.0:8080` or
-   `KONKLAV__TELEMETRY__LOGS__LEVEL=debug`
+   `KONKLAV__TELEMETRY__LOGS__LEVEL=debug`. Only single values can be set
+   this way, not lists such as `tokens.dpop_urls`.
 
 Settings marked **secret** below are accepted only from the secrets file, and
 the secrets file accepts nothing else. The environment can't supply them.
