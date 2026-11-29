@@ -27,8 +27,9 @@ It is designed around:
 
 This builds Konklav from a checkout, runs it locally with the development
 configuration and creates the first operator. You need Rust 1.88 or later,
-Docker, and OpenSSL with its headers (for example `brew install openssl@3`).
-Run the commands from the repository root.
+Node.js 24 or later with npm (to build the login page), Docker, and OpenSSL
+with its headers (for example `brew install openssl@3`). Run the commands
+from the repository root.
 
 1. Start Postgres. Konklav needs PostgreSQL 18 with the
    [`pg_jsonschema`](https://github.com/supabase/pg_jsonschema) extension,
@@ -38,18 +39,27 @@ Run the commands from the repository root.
    docker compose -f dev/compose.yaml up -d --wait
    ```
 
-2. Install `konklav-server`:
+2. Build the login page, which the server embeds, and install
+   `konklav-server`:
 
    ```sh
+   (cd items/login && npm ci && npm run build)
    cargo install --locked --path items/server
    ```
 
-3. Point it at the development configuration, create a signing key, apply
-   the migrations and serve:
+   Without the login page's build, the server serves a placeholder at
+   `/login/` instead, and `konklav login` can't sign in through the browser
+   in step 5.
+
+3. Point it at the development configuration, create its two keys (the
+   Ed25519 key that signs access tokens and the P-256 key that signs ID
+   tokens, since the development configuration makes Konklav an OpenID
+   provider), apply the migrations and serve:
 
    ```sh
    export KONKLAV_CONFIG=config/dev.styx KONKLAV_SECRETS=config/dev.secrets.styx
    openssl genpkey -algorithm Ed25519 -out config/dev.signing-key.pem
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out config/dev.id-token-key.pem
    konklav-server migrate
    konklav-server serve
    ```
@@ -204,8 +214,7 @@ see [`items/login`](items/login/README.md).
   client credentials, revocation and logout; peering between Konklav
   instances; and workload tokens.
 
-The Python binding isn't published to PyPI yet. v1, a prototype backed by
-Feldera, is preserved at tag `v1`.
+v1, a prototype backed by Feldera, is preserved at tag `v1`.
 
 ## Running in a container
 

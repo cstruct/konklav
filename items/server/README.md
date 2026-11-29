@@ -10,10 +10,10 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
   3. `KONKLAV__*` environment variables
 
   Secret values are only accepted from the secrets file, and every problem is reported at once.
-- Configuration is split into ordna contexts (`ListenConfig`, `DatabaseConfig`, `LogConfig`), and each command loads only the ones it needs:
-  - `serve` and `check-config` load all three.
-  - `migrate` loads only the database and log contexts, so it runs without any `listen` settings.
-  - `bootstrap` and `export` load the database, log and MFA contexts.
+- Configuration is split into ordna contexts (`ListenConfig`, `DatabaseConfig`, `TelemetryConfig`, `TokensConfig`, `BrowserConfig`, `ControlConfig`, `FeedConfig`, `MfaConfig`), and each command loads only the ones it needs:
+  - `serve` and `check-config` load all of them.
+  - `migrate` loads only the database and telemetry contexts, so it runs without any `listen` settings.
+  - `bootstrap` and `export` load the database, telemetry, MFA and control contexts.
 
   Keys belonging to contexts a command doesn't load are still validated, so typos are still caught.
 - Binding one listener per distinct surface address. Surfaces configured with the same address share a listener.
@@ -106,10 +106,15 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
 - CLI: `konklav-server --config <file> --secrets <file> <serve|migrate|check-config|bootstrap|export>`.
   - The file paths can also come from `KONKLAV_CONFIG` and `KONKLAV_SECRETS`.
 - Configuration: the contexts in `src/config.rs`:
-  - `listen`, `database`, `log`
+  - `listen`, `database`, `telemetry` (logs, and traces, metrics and logs over OTLP)
   - `tokens`: issuer, audience, lifetimes, signing-key PEM files, and `dpop_urls`: the base URLs clients address the subject-facing and control-plane surfaces at, which DPoP proofs must name (by default the issuer and each allowed browser origin, with and without the console's `/control` prefix; set it to list other proxy prefixes, or a control plane on a base URL of its own, which the operator CLI names with `--control-url`)
   - `history`: `enabled` (default off) and `retention_days` (default 90). Applied at startup, so every instance on a database must agree; turning it off discards what was recorded
-  - `browser`: allowed origins, cookie security, `require_dpop` (refuse browser sessions that aren't bound to a DPoP key), the `passkeys` section (relying party ID and name, origins), identity providers (`kind` `oidc` or `github`, and an optional display `name` for the login page), the `login_page` section (`enabled`, `title`), and the `native_handoff` section (`enabled`, `login_url`, which defaults to the login page and then to `oidc_provider.login_url`, the allowed `apps`, by default `konklav-cli`, and `session_lifetime_seconds`, default 43200 and at most `tokens.session_lifetime_seconds`)
+  - `browser`: allowed origins, cookie security, and `require_dpop` (refuse browser sessions that aren't bound to a DPoP key)
+  - Next to `browser`, as top-level sections of their own:
+    - `passkeys`: relying party ID and name, origins
+    - `identity_providers`: `kind` `oidc` or `github`, and an optional display `name` for the login page
+    - `login_page`: `enabled`, `title`
+    - `native_handoff`: `enabled`, `login_url` (defaults to the login page and then to `oidc_provider.login_url`), the allowed `apps` (by default `konklav-cli`), and `session_lifetime_seconds` (default 43200 and at most `tokens.session_lifetime_seconds`)
   - `oidc_provider`: the ID-token keys, login URL (required unless the login page is on), claims hook, `dpop_max_age_seconds` (how old a DPoP proof may be, default 60) and `require_dpop` (`none`, `public_clients` or `all`: which clients need DPoP on top of those registered with `require_dpop`), and `backchannel_logout_private_addresses` (default off: whether back-channel logout tokens may be sent to loopback, private and link-local addresses, for clients on Konklav's own network)
   - `serve` and `check-config` refuse the secrets published in this repository (the development and example bootstrap tokens and TOTP keys), and an issuer or claims-hook URL that isn't `https`, unless the configuration is a development one: `browser.secure_cookies false`, or an `http://` issuer on a loopback host
   - `control`: the bootstrap token (secret), `require_dpop` (default off: refuse access tokens that aren't DPoP-bound on the control plane, except the bootstrap token), batches: `batch_max_operations` (default 100), `batch_key_seconds` (how long an idempotency key is kept, default 600) and `batch_key_max_seconds` (the longest a batch may ask for, default 3600), and `metadata_max_bytes`, the largest an object's metadata may be as compact JSON (default 16384; `bootstrap` reads it too)

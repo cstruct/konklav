@@ -95,7 +95,7 @@ KONKLAV_SECRET_KEY=... konklav login --url https://id.example \
   --secret-key 0193a2f1-... --credential-store file
 ```
 
-Browser sign-in needs the server's `browser.native_handoff` turned on. Without it, `konklav login` says so and suggests `--password`. `--no-browser` prints the sign-in URL instead of opening it, for a browser elsewhere on the same machine.
+Browser sign-in needs the server's `native_handoff` section, next to `browser`, turned on. Without it, `konklav login` says so and suggests `--password`. `--no-browser` prints the sign-in URL instead of opening it, for a browser elsewhere on the same machine.
 
 ## Running
 
