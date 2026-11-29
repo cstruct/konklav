@@ -19,7 +19,8 @@ with the [README](README.md).
 - **Reference and changelog:** a new setting, endpoint, error code, event
   kind or environment variable goes into its page in
   [`docs/reference/`](docs/reference/README.md), and a user-visible change
-  into the Unreleased section of [`CHANGELOG.md`](CHANGELOG.md).
+  into the Unreleased section of [`CHANGELOG.md`](CHANGELOG.md), which
+  `release:bump` turns into the release's notes.
   `items/server/tests/reference_docs.rs` fails when a setting, route, error
   code or event kind is missing from the reference.
 - **Larger work:** for complex features, substantial refactors or
@@ -130,7 +131,8 @@ client `konklav-control-plane` and the FastAPI integration
 `v<version>` tag. Konklav's clients are supported only against a server of
 the same version. With a clean working tree, run
 `mise run release:bump <version>`. It refuses to run with uncommitted
-changes, then:
+changes, or when [`CHANGELOG.md`](CHANGELOG.md) has nothing under
+`## [Unreleased]`, then:
 
 1. Sets `version` under `[workspace.package]` in `Cargo.toml`, in
    `items/py/Cargo.toml` (which maturin also uses for the Python package)
@@ -139,9 +141,12 @@ changes, then:
    `konklav-relying`),
    and the published crates' exact requirements on each other under
    `[workspace.dependencies]`, refreshes the lockfiles and regenerates the
-   API document `items/server/openapi/control-plane.json`, which records the
-   version.
-2. Commits that as "Release <version>". On `main` it first pulls `main` and
+   API documents in `items/server/openapi/`, which record the version.
+2. Turns the changelog's Unreleased notes into the release's: they go under
+   `## [<version>] - <today>`, below a new, empty `## [Unreleased]`, and the
+   links at the bottom gain the release's tag, with Unreleased comparing from
+   it.
+3. Commits that as "Release <version>". On `main` it first pulls `main` and
    commits on a new `release/v<version>` branch, then pushes the branch,
    opens a pull request for it and switches back to `main`. On any other
    branch it commits there and pushes nothing, so the bump is released with
