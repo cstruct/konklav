@@ -54,7 +54,28 @@ pub(crate) const CODE_SECONDS: i64 = 60;
 
 /// The routes' `OpenAPI` description, for the subject-facing API document.
 pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
     utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(token))
+        .routes(routes!(userinfo_get, userinfo_post))
+        .routes(routes!(revoke))
+        .routes(routes!(authorize_get, authorize_post))
+        .routes(routes!(resume))
+        .routes(routes!(logout))
+        .routes(routes!(peer_events))
+        .routes(routes!(peer_subject))
+}
+
+/// An OAuth 2.0 error (RFC 6749 5.2), as the token, revocation and peer
+/// endpoints answer it instead of Konklav's error envelope.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct OAuthError {
+    /// The error code, such as `invalid_grant`, `invalid_client`,
+    /// `unauthorized_client`, `unsupported_grant_type` or
+    /// `invalid_dpop_proof`.
+    error: String,
+    /// What went wrong, for the developer.
+    error_description: String,
 }
 
 pub fn routes(state: &AppState) -> Router<AppState> {
@@ -190,23 +211,43 @@ pub async fn discovery(State(state): State<AppState>) -> Result<Response, ApiErr
 
 // --- Authorization ------------------------------------------------------------
 
-#[derive(Deserialize)]
+/// An authorization request (RFC 6749 4.1.1, OpenID Connect Core 3.1.2.1).
+#[derive(Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
+#[schema(as = OAuthAuthorizeRequest)]
+#[into_params(parameter_in = Query)]
 struct AuthorizeQuery {
+    /// Must be `code`.
     response_type: Option<String>,
+    /// A registered, active client.
     client_id: Option<String>,
+    /// One of the client's registered redirect URIs.
     redirect_uri: Option<String>,
+    /// Space-separated scopes from those the client may ask for.
     scope: Option<String>,
+    /// Returned to the client unchanged.
     state: Option<String>,
+    /// Put in the ID token.
     nonce: Option<String>,
+    /// The PKCE challenge (RFC 7636); required unless the client is
+    /// registered without PKCE.
     code_challenge: Option<String>,
+    /// Must be `S256` with a challenge.
     code_challenge_method: Option<String>,
+    /// The longest time in seconds since the subject last signed in.
     max_age: Option<i64>,
+    /// Requested authentication context classes, space-separated.
     acr_values: Option<String>,
+    /// Space-separated prompts; `none` only alone.
     prompt: Option<String>,
+    /// Passed to the login application.
     login_hint: Option<String>,
+    /// Not supported: answered with `request_not_supported`.
     request: Option<String>,
+    /// Not supported: answered with `request_uri_not_supported`.
     request_uri: Option<String>,
+    /// Single claims asked for, as JSON (OpenID Connect Core 5.5).
     claims: Option<String>,
+    /// The thumbprint of the DPoP key the code is bound to (RFC 9449 10).
     dpop_jkt: Option<String>,
 }
 
@@ -316,7 +357,26 @@ async fn active_client(conn: &mut Connection, id: &str) -> Option<OidcClient> {
         .filter(OidcClient::is_active)
 }
 
-/// `GET /v1/oauth2/authorize`
+/// Starts an authorization request.
+///
+/// The authorization endpoint of the authorization code flow (RFC 6749
+/// 4.1, OpenID Connect Core 3.1.2) with PKCE (RFC 7636) and optional DPoP
+/// code binding (RFC 9449 10). A valid request is kept as a login request
+/// bound to the browser by a cookie, and the browser is sent to the login
+/// application with `login_request=<id>`. Errors in an otherwise valid
+/// request go back to the client's redirect URI with `error`, `iss` and
+/// `state` (RFC 6749 4.1.2.1); without a known client and redirect URI, the
+/// browser gets an error page.
+#[utoipa::path(get, path = "/oauth2/authorize", operation_id = "oauth2_authorize", tag = "oauth2",
+    params(AuthorizeQuery),
+    responses(
+        (status = 303, description = "To the login application, or with an error to the client's redirect URI",
+            headers(("Location" = String, description = "The login application's URL with `login_request`, or the redirect URI with `error`"))),
+        (status = 400, description = "An error page: unknown client or unregistered redirect URI", content_type = "text/html", body = String),
+        (status = 404, description = "An error page: this instance isn't an OpenID provider", content_type = "text/html", body = String),
+        (status = 500, description = "An error page", content_type = "text/html", body = String),
+        (status = 503, description = "An error page", content_type = "text/html", body = String),
+    ))]
 async fn authorize_get(
     State(state): State<AppState>,
     query: Result<Query<AuthorizeQuery>, axum::extract::rejection::QueryRejection>,
@@ -327,7 +387,20 @@ async fn authorize_get(
     }
 }
 
-/// `POST /v1/oauth2/authorize`, the same request as a form.
+/// Starts an authorization request sent as a form.
+///
+/// The same request as `GET /v1/oauth2/authorize`, posted as a form
+/// (OpenID Connect Core 3.1.2.1).
+#[utoipa::path(post, path = "/oauth2/authorize", operation_id = "oauth2_authorize_form", tag = "oauth2",
+    request_body(content = AuthorizeQuery, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (status = 303, description = "To the login application, or with an error to the client's redirect URI",
+            headers(("Location" = String, description = "The login application's URL with `login_request`, or the redirect URI with `error`"))),
+        (status = 400, description = "An error page: unknown client or unregistered redirect URI", content_type = "text/html", body = String),
+        (status = 404, description = "An error page: this instance isn't an OpenID provider", content_type = "text/html", body = String),
+        (status = 500, description = "An error page", content_type = "text/html", body = String),
+        (status = 503, description = "An error page", content_type = "text/html", body = String),
+    ))]
 async fn authorize_post(
     State(state): State<AppState>,
     form: Result<Form<AuthorizeQuery>, axum::extract::rejection::FormRejection>,
@@ -789,9 +862,13 @@ pub(crate) fn acceptance_hash(request: uuid::Uuid, secret: &str) -> String {
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct ResumeQuery {
+    /// The login request's id.
     pub(crate) login_request: String,
+    /// The secret in the `redirect_to` URL the login request was answered
+    /// with.
     pub(crate) acceptance: Option<String>,
 }
 
@@ -833,7 +910,19 @@ pub(crate) fn check_resuming_browser(
     }
 }
 
-/// `GET /v1/oauth2/authorize/resume`
+/// Resumes an answered authorization request.
+///
+/// Where the login application sends the browser after accepting or
+/// rejecting a login request. Konklav checks the browser is the one that
+/// started it (its cookie and the acceptance secret) and redirects to the
+/// client's redirect URI with a single-use code (RFC 6749 4.1.2), or with
+/// the login application's error (RFC 6749 4.1.2.1), and `iss` (RFC 9207).
+#[utoipa::path(get, path = "/oauth2/authorize/resume", operation_id = "oauth2_authorize_resume", tag = "oauth2",
+    params(ResumeQuery),
+    responses(
+        (status = 303, description = "To the client's redirect URI",
+            headers(("Location" = String, description = "The redirect URI with `code` or `error`, `iss` and `state`"))),
+    ))]
 async fn resume(
     State(state): State<AppState>,
     Query(query): Query<ResumeQuery>,
@@ -914,23 +1003,39 @@ async fn resume(
 
 // --- Token endpoint -----------------------------------------------------------
 
-#[derive(Deserialize)]
+/// A form posted to the token, revocation or peer endpoints: the client
+/// authentication fields, and each endpoint's own.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokenRequest)]
 struct TokenRequest {
+    /// `authorization_code`, `refresh_token`, `client_credentials` or
+    /// `urn:ietf:params:oauth:grant-type:jwt-bearer`.
     grant_type: Option<String>,
-    /// For revocation.
+    /// For revocation: the refresh or access token to revoke.
     token: Option<String>,
+    /// For the authorization code grant.
     code: Option<String>,
+    /// For the authorization code grant: as in the authorization request.
     redirect_uri: Option<String>,
+    /// For the authorization code grant: the PKCE verifier.
     code_verifier: Option<String>,
+    /// For the refresh grant.
     refresh_token: Option<String>,
+    /// The client, unless it authenticates with HTTP basic credentials or
+    /// an assertion.
     client_id: Option<String>,
+    /// A confidential client's secret (`client_secret_post`).
     client_secret: Option<String>,
+    /// `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, with
+    /// `client_assertion`.
     client_assertion_type: Option<String>,
+    /// A `private_key_jwt` client assertion (RFC 7523).
     client_assertion: Option<String>,
-    /// For the peer endpoints.
+    /// For `peer/events`: the cursor to read after; 0 if absent.
     after: Option<i64>,
+    /// For `peer/subjects`: the subject's id.
     subject: Option<String>,
-    /// For the JWT bearer grant.
+    /// For the JWT bearer grant: the workload's token.
     assertion: Option<String>,
 }
 
@@ -939,12 +1044,11 @@ const JWT_BEARER_GRANT: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
 /// An RFC 6749 token-endpoint error.
 fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
-    (
-        status,
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({"error": error, "error_description": description})),
-    )
-        .into_response()
+    let body = OAuthError {
+        error: error.to_owned(),
+        error_description: description.to_owned(),
+    };
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
 /// `invalid_client`, with a basic challenge when the client tried basic
@@ -1110,18 +1214,60 @@ async fn authenticate_assertion(
         .then_some(client)
 }
 
-#[derive(Serialize)]
+/// A token response (RFC 6749 5.1, OpenID Connect Core 3.1.3.3).
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokens)]
 struct Tokens {
     access_token: String,
+    /// `DPoP` for a DPoP-bound session's tokens, `Bearer` otherwise.
     token_type: &'static str,
+    /// The access token's lifetime in seconds.
     expires_in: i64,
-    id_token: String,
+    /// Absent for the client credentials and JWT bearer grants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id_token: Option<String>,
+    /// Only for clients registered with refresh.
     #[serde(skip_serializing_if = "Option::is_none")]
     refresh_token: Option<String>,
-    scope: String,
+    /// The granted scopes, space-separated. Absent for the client
+    /// credentials and JWT bearer grants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
 }
 
-/// `POST /v1/oauth2/token`
+/// The tokens of a client credentials or JWT bearer grant: an access token
+/// alone.
+fn service_tokens(access: issue::IssuedToken, session: &Session) -> Response {
+    let body = Tokens {
+        access_token: access.access_token,
+        token_type: token_type(session),
+        expires_in: access.expires_in,
+        id_token: None,
+        refresh_token: None,
+        scope: None,
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
+/// Issues tokens.
+///
+/// The token endpoint (RFC 6749 3.2) for the `authorization_code` grant
+/// with PKCE (RFC 7636), `refresh_token`, `client_credentials` for a client
+/// bound to a service principal, and the JWT bearer grant (RFC 7523 2.1)
+/// for workloads. Clients authenticate with `client_secret_basic`,
+/// `client_secret_post` or `private_key_jwt` (RFC 7523 2.2); public clients
+/// send only `client_id`. A `DPoP` proof (RFC 9449) binds the tokens to its
+/// key, and some clients must send one. Errors are OAuth errors (RFC 6749
+/// 5.2); an `invalid_client` after HTTP basic credentials carries a basic
+/// challenge.
+#[utoipa::path(post, path = "/oauth2/token", operation_id = "oauth2_token", tag = "oauth2",
+    params(("DPoP" = Option<String>, Header, description = "A DPoP proof (RFC 9449)")),
+    request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (status = 200, body = Tokens, description = "Tokens; not cached"),
+        (status = 400, body = OAuthError, description = "`invalid_grant`, `unauthorized_client`, `unsupported_grant_type` or `invalid_dpop_proof`"),
+        (status = 401, body = OAuthError, description = "`invalid_client`"),
+    ))]
 async fn token(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1413,9 +1559,9 @@ async fn tokens_for(
         access_token: access.access_token,
         token_type: token_type(session),
         expires_in: access.expires_in,
-        id_token,
+        id_token: Some(id_token),
         refresh_token: client.refresh.then(|| refresh.as_str().to_owned()),
-        scope: session.oidc_scopes.join(" "),
+        scope: Some(session.oidc_scopes.join(" ")),
     };
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
@@ -1513,23 +1659,23 @@ async fn client_credentials_grant(
         })
         .await?;
     let access = issue::access_token(conn, &state.auth, &session).await?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({
-            "access_token": access.access_token,
-            "token_type": token_type(&session),
-            "expires_in": access.expires_in,
-        })),
-    )
-        .into_response())
+    Ok(service_tokens(access, &session))
 }
 
 // --- Revocation and logout -------------------------------------------------------
 
-/// `POST /v1/oauth2/revoke` (RFC 7009): revokes the session behind a refresh
-/// or access token the client was issued. Answers 200 for tokens it doesn't
-/// know, as the RFC asks.
+/// Revokes a token.
+///
+/// Token revocation (RFC 7009): revokes the session behind a refresh or
+/// access token the client was issued. The client authenticates as at the
+/// token endpoint. Answers 200 for tokens it doesn't know, as the RFC asks.
 // r[impl oidc.provider.revocation]
+#[utoipa::path(post, path = "/oauth2/revoke", operation_id = "oauth2_revoke", tag = "oauth2",
+    request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (status = 200, description = "Revoked, or not a token the client was issued"),
+        (status = 401, body = OAuthError, description = "`invalid_client`"),
+    ))]
 async fn revoke(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1588,19 +1734,43 @@ async fn revoke(
     Ok(([(header::CACHE_CONTROL, "no-store")], StatusCode::OK).into_response())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct LogoutQuery {
+    /// An ID token Konklav issued to the client.
     id_token_hint: Option<String>,
+    /// Where to send the browser afterwards; one of the client's
+    /// registered ones.
     post_logout_redirect_uri: Option<String>,
+    /// Returned with the redirect unchanged.
     state: Option<String>,
+    /// The client, when there is no `id_token_hint`.
     client_id: Option<String>,
 }
 
-/// `GET /v1/oauth2/logout` (RP-initiated logout): with a valid
-/// `id_token_hint`, ends the sign-in the client's session came from, and
-/// with it every client session started from it. Then redirects to a
-/// registered `post_logout_redirect_uri`, if one was given.
+/// Whether a logout without a redirect ended a sign-in.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = OidcLogoutResult)]
+struct LogoutResult {
+    /// False when `id_token_hint` was absent or named no current session.
+    signed_out: bool,
+}
+
+/// Signs out of a client.
+///
+/// RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): with a
+/// valid `id_token_hint`, ends the sign-in the client's session came from,
+/// and with it every client session started from it. Then redirects to a
+/// registered `post_logout_redirect_uri`, if one was given, or else
+/// answers whether it signed out.
 // r[impl oidc.provider.logout]
+#[utoipa::path(get, path = "/oauth2/logout", operation_id = "oauth2_logout", tag = "oauth2",
+    params(LogoutQuery),
+    responses(
+        (status = 200, body = LogoutResult, description = "No `post_logout_redirect_uri` was given"),
+        (status = 303, description = "To the `post_logout_redirect_uri`",
+            headers(("Location" = String, description = "The `post_logout_redirect_uri`, with `state`"))),
+    ))]
 async fn logout(
     State(state): State<AppState>,
     Query(query): Query<LogoutQuery>,
@@ -1628,7 +1798,7 @@ async fn logout(
         signed_out = true;
     }
     let Some(uri) = &query.post_logout_redirect_uri else {
-        return Ok(Json(serde_json::json!({"signed_out": signed_out})).into_response());
+        return Ok(Json(LogoutResult { signed_out }).into_response());
     };
     let registered = match &client_id {
         Some(id) => oidc_clients::get(&mut conn, id)
@@ -1740,32 +1910,81 @@ async fn jwt_bearer_grant(
     )
     .await?;
     let access = issue::access_token(conn, &state.auth, &session).await?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({
-            "access_token": access.access_token,
-            "token_type": token_type(&session),
-            "expires_in": access.expires_in,
-        })),
-    )
-        .into_response())
+    Ok(service_tokens(access, &session))
 }
 
 // --- Peering -------------------------------------------------------------------
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct PeerEvent {
+    /// The event's place in the change feed.
     cursor: i64,
+    /// `subject.changed` or `entitlements.changed`.
     kind: &'static str,
     /// The subject affected; absent when every subject may be.
     #[serde(skip_serializing_if = "Option::is_none")]
     subject: Option<konklav_core::SubjectId>,
 }
 
-/// `POST /v1/oauth2/peer/events`: the client's view of the change feed.
-/// Only subjects that have had a session for the client appear, so a client
-/// learns nothing about anyone else.
+/// A page of the client's view of the change feed.
+#[derive(Serialize, utoipa::ToSchema)]
+struct PeerEvents {
+    events: Vec<PeerEvent>,
+    /// The cursor to send as `after` for the next page.
+    next: i64,
+}
+
+/// A subject as a peer client sees it: `sub`, `active` and the claims the
+/// client would receive for it with all its scopes.
+#[derive(utoipa::ToSchema)]
+#[schema(as = PeerSubject)]
+#[allow(dead_code)] // Only describes the JSON `peer_subject` builds.
+struct PeerSubjectBody {
+    sub: konklav_core::SubjectId,
+    /// Whether the subject is active.
+    active: bool,
+    /// The subject's claims.
+    #[serde(flatten)]
+    claims: std::collections::HashMap<String, serde_json::Value>,
+}
+
+/// A peer subject lookup's 404: `unknown_subject`, or Konklav's error
+/// envelope when this instance isn't an OpenID provider.
+#[derive(utoipa::ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)] // Only describes the JSON `peer_subject` answers.
+enum PeerSubjectNotFound {
+    OAuth(OAuthError),
+    Konklav(konklav_api::ErrorResponse),
+}
+
+/// The claims userinfo answers with: `sub` and the claims of the access
+/// token's scopes and requested claims (OpenID Connect Core 5.3.2).
+#[derive(utoipa::ToSchema)]
+#[schema(as = OidcUserinfo)]
+#[allow(dead_code)] // Only describes the JSON `userinfo` builds.
+struct UserinfoBody {
+    sub: konklav_core::SubjectId,
+    /// The subject's claims.
+    #[serde(flatten)]
+    claims: std::collections::HashMap<String, serde_json::Value>,
+}
+
+/// Reads a peer client's change feed.
+///
+/// The client's view of the change feed: `subject.changed` and
+/// `entitlements.changed` events, 500 feed events at a time. Only subjects
+/// that have had a session for the client appear, so a client learns
+/// nothing about anyone else. Only confidential clients, authenticated as
+/// at the token endpoint (RFC 6749 2.3). Errors are OAuth errors (RFC 6749
+/// 5.2).
 // r[impl federation.peer.feed]
+#[utoipa::path(post, path = "/oauth2/peer/events", operation_id = "peer_events", tag = "peering",
+    request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (status = 200, body = PeerEvents),
+        (status = 401, body = OAuthError, description = "`invalid_client`"),
+    ))]
 async fn peer_events(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1824,7 +2043,7 @@ async fn peer_events(
         .collect();
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({"events": events, "next": next})),
+        Json(PeerEvents { events, next }),
     )
         .into_response())
 }
@@ -1844,9 +2063,20 @@ async fn authenticate_peer(
         .filter(|client| client.kind == ClientKind::Confidential)
 }
 
-/// `POST /v1/oauth2/peer/subjects`: whether a subject is still active, and
-/// the claims the client would receive for it with all its scopes. Only
-/// for subjects that have had a session for the client.
+/// Looks up a subject as a peer client.
+///
+/// Whether a subject is still active, and the claims the client would
+/// receive for it with all its scopes. Only for subjects that have had a
+/// session for the client, and only for confidential clients,
+/// authenticated as at the token endpoint (RFC 6749 2.3). Errors are OAuth
+/// errors (RFC 6749 5.2).
+#[utoipa::path(post, path = "/oauth2/peer/subjects", operation_id = "peer_subject", tag = "peering",
+    request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (status = 200, body = PeerSubjectBody),
+        (status = 401, body = OAuthError, description = "`invalid_client`"),
+        (status = 404, body = PeerSubjectNotFound, description = "`unknown_subject`: no such subject has signed in to this client"),
+    ))]
 async fn peer_subject(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1919,20 +2149,38 @@ async fn peer_subject(
 
 // --- Userinfo -------------------------------------------------------------------
 
-/// `GET` or `POST /v1/oauth2/userinfo`, with an access token issued to a
-/// client.
-#[derive(Deserialize)]
+/// A userinfo request's form body.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = OidcUserinfoRequest)]
 struct UserinfoForm {
+    /// The access token, when it isn't in the `Authorization` header.
     access_token: Option<String>,
 }
 
-/// `GET /v1/oauth2/userinfo`
+/// Reads the signed-in subject's claims.
+///
+/// The userinfo endpoint (OpenID Connect Core 5.3), for an access token
+/// issued to a client: `Bearer` (RFC 6750), or `DPoP` with a proof for a
+/// DPoP-bound token (RFC 9449 7). A 401 carries a `WWW-Authenticate`
+/// challenge offering both schemes.
+#[utoipa::path(get, path = "/oauth2/userinfo", operation_id = "oauth2_userinfo", tag = "oauth2",
+    params(("DPoP" = Option<String>, Header, description = "A DPoP proof, with a DPoP-bound access token")),
+    security(("bearer" = [])),
+    responses((status = 200, body = UserinfoBody)))]
 async fn userinfo_get(State(state): State<AppState>, headers: HeaderMap) -> Response {
     challenged(userinfo(&state, "GET", &headers, None).await)
 }
 
-/// `POST /v1/oauth2/userinfo`, with the access token in the header or the
-/// form body.
+/// Reads the signed-in subject's claims, by POST.
+///
+/// As `GET /v1/oauth2/userinfo` (OpenID Connect Core 5.3.1), with the
+/// access token in the `Authorization` header or as `access_token` in the
+/// form body (RFC 6750 2.2).
+#[utoipa::path(post, path = "/oauth2/userinfo", operation_id = "oauth2_userinfo_form", tag = "oauth2",
+    params(("DPoP" = Option<String>, Header, description = "A DPoP proof, with a DPoP-bound access token")),
+    request_body(content = Option<UserinfoForm>, content_type = "application/x-www-form-urlencoded"),
+    security(("bearer" = []), ()),
+    responses((status = 200, body = UserinfoBody)))]
 async fn userinfo_post(
     State(state): State<AppState>,
     headers: HeaderMap,
