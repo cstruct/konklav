@@ -688,20 +688,30 @@ async fn pending_request(
     Ok((challenge, details))
 }
 
-#[derive(Serialize)]
+/// An OIDC login request: an OIDC client started it.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = OidcLoginRequest)]
 pub(crate) struct LoginRequestView {
     /// `oidc`: an OIDC client started the request.
     // r[impl session.login-requests.paths]
+    #[schema(value_type = String, pattern = "^oidc$")]
     kind: &'static str,
+    /// The client that started the request.
     client_id: String,
+    /// The scopes granted to the client, of those it requested.
     scopes: Vec<String>,
+    /// The tenant a `tenant:` scope names; the session accepting the
+    /// request must be in it.
     tenant: Option<TenantId>,
+    /// The longest time since the subject signed in, in seconds.
     max_age: Option<i64>,
+    /// The authentication context classes the request asks for.
     acr_values: Option<String>,
     /// The request's `prompt`, such as `none` (answer without asking the
     /// person anything, or refuse with `login_required`) or `login` (ask
     /// them to sign in again).
     prompt: Option<String>,
+    /// Who the client expects to sign in.
     login_hint: Option<String>,
 }
 
@@ -726,8 +736,11 @@ pub(crate) async fn login_request(
     }))
 }
 
-#[derive(Serialize)]
+/// An answered login request.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = AnsweredLoginRequest)]
 pub(crate) struct Accepted {
+    /// Where to send the browser next.
     pub(crate) redirect_to: String,
 }
 
@@ -800,8 +813,12 @@ pub(crate) async fn accept(
     }))
 }
 
-#[derive(Deserialize)]
+/// Why a login application refuses a login request.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = LoginRequestRefusal)]
 pub(crate) struct Refusal {
+    /// `login_required`, `interaction_required`, `consent_required`,
+    /// `account_selection_required` or `access_denied`.
     pub(crate) error: String,
 }
 

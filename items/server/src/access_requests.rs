@@ -65,7 +65,11 @@ impl Settings {
 /// `konklav:tenant:admit` there, the tenant's requests to decide.
 /// The routes' `OpenAPI` description, for the subject-facing API document.
 pub(crate) fn subject_documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
-    utoipa_axum::router::OpenApiRouter::new()
+    OpenApiRouter::new()
+        .routes(routes!(own_request, ask, withdraw))
+        .routes(routes!(tenant_requests))
+        .routes(routes!(tenant_approve))
+        .routes(routes!(tenant_deny))
 }
 
 pub fn subject_routes() -> Router<AppState> {
@@ -150,8 +154,15 @@ async fn asker(
     Ok((subject.id, tenant))
 }
 
-/// `GET /v1/tenants/{id}/access-request`: the caller's latest request for
-/// the tenant.
+/// Gets the caller's access request.
+///
+/// The caller's latest request for the tenant, in whatever state. A tenant
+/// that takes no requests is refused alike, whether it exists or not.
+#[utoipa::path(get, path = "/tenants/{id}/access-request", operation_id = "get_own_access_request",
+    tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key")),
+    security(("bearer" = [])),
+    responses((status = 200, body = api::AccessRequest)))]
 async fn own_request(
     State(state): State<AppState>,
     Path(tenant): Path<String>,
@@ -177,8 +188,19 @@ async fn own_request(
         .ok_or_else(|| ApiError::not_found("access request"))
 }
 
-/// `POST /v1/tenants/{id}/access-request`: asks for a membership. Answers
-/// 201 with a new request, or 200 with the one already pending.
+/// Asks for access to a tenant.
+///
+/// Asks for a membership in a tenant that takes requests. After a denial,
+/// the caller may ask again only once `access_requests.retry_after_denial_hours`
+/// have passed.
+#[utoipa::path(post, path = "/tenants/{id}/access-request", operation_id = "ask_for_access",
+    tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key")),
+    security(("bearer" = [])),
+    responses(
+        (status = 201, description = "A new request", body = api::AccessRequest),
+        (status = 200, description = "The request already pending", body = api::AccessRequest),
+    ))]
 // r[impl membership.access-request]
 // r[impl membership.access-request.retry]
 async fn ask(
@@ -230,8 +252,14 @@ async fn ask(
     Ok((created_status(created), Json(transport(&request))).into_response())
 }
 
-/// `DELETE /v1/tenants/{id}/access-request`: withdraws the caller's
-/// pending request.
+/// Withdraws the caller's access request.
+///
+/// Withdraws the caller's pending request for the tenant.
+#[utoipa::path(delete, path = "/tenants/{id}/access-request", operation_id = "withdraw_access_request",
+    tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key")),
+    security(("bearer" = [])),
+    responses((status = 200, body = api::AccessRequest)))]
 // r[impl membership.access-request.decision]
 async fn withdraw(
     State(state): State<AppState>,
@@ -616,15 +644,26 @@ async fn admitter(
 }
 
 /// Which of a tenant's requests a member lists.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct TenantQuery {
+    /// Only requests in this state.
     state: Option<api::AccessRequestState>,
+    /// Only requests older than this one, the previous page's `next`.
     before: Option<uuid::Uuid>,
+    /// At most this many, 1 to 500; 50 by default.
     limit: Option<i64>,
 }
 
-/// `GET /v1/tenants/{id}/access-requests`: the tenant's requests, newest
-/// first, optionally in one state.
+/// Lists a tenant's access requests.
+///
+/// The tenant's requests, newest first, optionally in one state. For a
+/// member holding `konklav:tenant:admit` there.
+#[utoipa::path(get, path = "/tenants/{id}/access-requests", operation_id = "list_tenant_access_requests",
+    tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key"), TenantQuery),
+    security(("bearer" = [])),
+    responses((status = 200, body = AccessRequestPage)))]
 async fn tenant_requests(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -643,8 +682,21 @@ async fn tenant_requests(
     ))
 }
 
-/// `POST /v1/tenants/{id}/access-requests/{request}/approve`: approves a
-/// request to the tenant, giving only roles the member holds there.
+/// Approves an access request to a tenant.
+///
+/// As on the control plane, for a member holding `konklav:tenant:admit`
+/// there, who may give only roles they hold there that name no `konklav:`
+/// action, and may not approve their own request. Approving an approved
+/// request again answers 200 with it and changes nothing.
+#[utoipa::path(post, path = "/tenants/{id}/access-requests/{request}/approve",
+    operation_id = "approve_tenant_access_request", tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key"), ("request" = uuid::Uuid, Path, description = "The access request's id")),
+    request_body = ApproveAccessRequest,
+    security(("bearer" = [])),
+    responses(
+        (status = 200, body = Written<api::AccessRequest>),
+        (status = 409, description = "Denied or withdrawn already", body = konklav_api::ErrorResponse),
+    ))]
 async fn tenant_approve(
     State(state): State<AppState>,
     db: Db,
@@ -662,8 +714,19 @@ async fn tenant_approve(
     approve(db, id, Some(tenant), &body, Decider::Member(member)).await
 }
 
-/// `POST /v1/tenants/{id}/access-requests/{request}/deny`: denies a request
-/// to the tenant.
+/// Denies an access request to a tenant.
+///
+/// As on the control plane, for a member holding `konklav:tenant:admit`
+/// there, who may not deny their own request. Denying a denied request
+/// again answers 200 with it.
+#[utoipa::path(post, path = "/tenants/{id}/access-requests/{request}/deny",
+    operation_id = "deny_tenant_access_request", tag = "access-requests",
+    params(("id" = String, Path, description = "The tenant's id or key"), ("request" = uuid::Uuid, Path, description = "The access request's id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, body = Written<api::AccessRequest>),
+        (status = 409, description = "Approved or withdrawn already", body = konklav_api::ErrorResponse),
+    ))]
 async fn tenant_deny(
     State(state): State<AppState>,
     db: Db,

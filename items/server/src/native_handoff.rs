@@ -139,8 +139,18 @@ fn is_app_name(app: &str) -> bool {
 }
 
 /// The routes' `OpenAPI` description, for the subject-facing API document.
+///
+/// The deprecated `/oauth2/login-requests/…` aliases are copied from these
+/// in [`crate::openapi::subject`].
 pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
     utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(authorize))
+        .routes(routes!(resume))
+        .routes(routes!(token))
+        .routes(routes!(login_request))
+        .routes(routes!(accept))
+        .routes(routes!(reject))
 }
 
 pub fn routes(state: &AppState) -> Router<AppState> {
@@ -192,27 +202,55 @@ async fn is_native(state: &AppState, id: &str) -> Result<bool, ApiError> {
     })
 }
 
-/// `GET /v1/login-requests/{id}`
+/// What a login request is, by its kind.
+#[derive(Serialize, utoipa::ToSchema)]
+#[serde(untagged)]
+#[schema(as = LoginRequest)]
+enum AnyLoginRequest {
+    Native(NativeView),
+    Oidc(oidc_api::LoginRequestView),
+}
+
+/// Describes a login request.
+///
+/// Says which kind of login request it is, `native` or `oidc`, and what the
+/// login application needs to know to answer it.
+#[utoipa::path(get, path = "/login-requests/{id}", operation_id = "get_login_request",
+    tag = "login-requests",
+    params(("id" = String, Path, description = "The login request's id")),
+    responses((status = 200, body = AnyLoginRequest)))]
 async fn login_request(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Response, ApiError> {
+) -> Result<Json<AnyLoginRequest>, ApiError> {
     if !is_native(&state, &id).await? {
         return oidc_api::login_request(State(state), Path(id))
             .await
-            .map(IntoResponse::into_response);
+            .map(|Json(view)| Json(AnyLoginRequest::Oidc(view)));
     }
     settings(&state)?;
     let mut conn = state.pool.get().await?;
     let (_, details) = pending_request(&mut conn, &id).await?;
-    Ok(Json(NativeView {
+    Ok(Json(AnyLoginRequest::Native(NativeView {
         kind: "native",
         app: details.app,
-    })
-    .into_response())
+    })))
 }
 
-/// `POST /v1/login-requests/{id}/accept`
+/// Accepts a login request.
+///
+/// Accepts the request with the login application's session, after the
+/// login application has asked the subject to confirm. A browser request:
+/// it must come from an allowed origin. Answers where to send the browser
+/// next, which hands the sign-in on to the client or app.
+#[utoipa::path(post, path = "/login-requests/{id}/accept", operation_id = "accept_login_request",
+    tag = "login-requests",
+    params(
+        ("id" = String, Path, description = "The login request's id"),
+        ("X-Konklav-Client" = String, Header, description = "Required: a browser request"),
+    ),
+    security(("bearer" = [])),
+    responses((status = 200, body = Accepted)))]
 async fn accept(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -224,7 +262,20 @@ async fn accept(
     accept_native(&state, &id, &headers).await
 }
 
-/// `POST /v1/login-requests/{id}/reject`
+/// Refuses a login request.
+///
+/// The login application refuses the request, as it must for an OIDC
+/// request with `prompt=none` when nobody is signed in. Like accepting, it
+/// answers where to send the browser, which then carries the error to the
+/// client or app. A browser request: it must come from an allowed origin.
+#[utoipa::path(post, path = "/login-requests/{id}/reject", operation_id = "reject_login_request",
+    tag = "login-requests",
+    params(
+        ("id" = String, Path, description = "The login request's id"),
+        ("X-Konklav-Client" = String, Header, description = "Required: a browser request"),
+    ),
+    request_body = Refusal,
+    responses((status = 200, body = Accepted)))]
 async fn reject(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -239,9 +290,12 @@ async fn reject(
 
 // --- Native requests -----------------------------------------------------
 
-#[derive(Serialize)]
+/// A native login request: an app on the subject's computer started it.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = NativeLoginRequest)]
 struct NativeView {
     /// `native`: an app on the subject's computer started the request.
+    #[schema(value_type = String, pattern = "^native$")]
     kind: &'static str,
     /// The app's name, which the login application shows when it asks the
     /// subject to confirm.
@@ -280,13 +334,22 @@ struct CodeDetails {
     issued_session: Option<SessionId>,
 }
 
-#[derive(Deserialize)]
+/// A native login hand-off's start. Every parameter is required.
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct AuthorizeQuery {
+    /// The app's loopback redirect URI, `http://127.0.0.1:<port>/callback`
+    /// or `http://[::1]:<port>/callback`.
     redirect_uri: Option<String>,
+    /// The PKCE code challenge.
     code_challenge: Option<String>,
+    /// `S256`.
     code_challenge_method: Option<String>,
+    /// The thumbprint of the DPoP key the app will exchange the code with.
     dpop_jkt: Option<String>,
+    /// Up to 512 characters, returned with the code.
     state: Option<String>,
+    /// The app's name, one the server is configured with.
     app: Option<String>,
 }
 
@@ -309,8 +372,22 @@ fn is_loopback_redirect(uri: &str) -> bool {
         && parsed.as_str() == uri
 }
 
-/// `GET /v1/login-requests/native/authorize`. Every error is a page in the
+/// Starts a native login hand-off.
+///
+/// An app on the subject's computer opens this in the browser. Konklav
+/// keeps the request, binds it to the browser with a cookie, and redirects
+/// to the login URL with `login_request`. Every error is a page in the
 /// browser: nothing goes to the redirect URI before the subject agreed.
+#[utoipa::path(get, path = "/login-requests/native/authorize", operation_id = "native_authorize",
+    tag = "login-requests",
+    params(AuthorizeQuery),
+    responses(
+        (status = 303, description = "To the login URL, with the request's id as `login_request`; sets the cookie binding the request to the browser", headers(("Location" = String))),
+        (status = 400, description = "An invalid request, as a page", content_type = "text/html", body = String),
+        (status = 404, description = "The hand-off is off, as a page", content_type = "text/html", body = String),
+        (status = 500, description = "An error, as a page", content_type = "text/html", body = String),
+        (status = 503, description = "An error, as a page", content_type = "text/html", body = String),
+    ))]
 async fn authorize(
     State(state): State<AppState>,
     query: Result<Query<AuthorizeQuery>, axum::extract::rejection::QueryRejection>,
@@ -487,7 +564,26 @@ async fn reject_native(
     }))
 }
 
-/// `GET /v1/login-requests/native/resume`
+/// Resumes a native login hand-off.
+///
+/// Where the login application sends the browser after answering a native
+/// request. Checks the browser is the one that started the request and
+/// received the answer, and redirects to the app's loopback URI with a
+/// single-use `code`, `state` and `iss`, or with the refusal's `error`.
+/// Every other error is a page in the browser.
+#[utoipa::path(get, path = "/login-requests/native/resume", operation_id = "native_resume",
+    tag = "login-requests",
+    params(
+        ("login_request" = String, Query, description = "The login request's id"),
+        ("acceptance" = Option<String>, Query, description = "The secret from accepting or refusing the request"),
+    ),
+    responses(
+        (status = 303, description = "To the app's redirect URI with a code, or with the refusal's error; clears the request's cookie", headers(("Location" = String))),
+        (status = 400, description = "Another browser's request, or one not answered yet, as a page", content_type = "text/html", body = String),
+        (status = 404, description = "An unknown request, as a page", content_type = "text/html", body = String),
+        (status = 500, description = "An error, as a page", content_type = "text/html", body = String),
+        (status = 503, description = "An error, as a page", content_type = "text/html", body = String),
+    ))]
 async fn resume(
     State(state): State<AppState>,
     Query(query): Query<ResumeQuery>,
@@ -564,14 +660,21 @@ async fn resume_native(
     Ok(response)
 }
 
-#[derive(Deserialize)]
+/// A native login hand-off's code exchange.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = NativeTokenRequest)]
 struct TokenRequest {
+    /// The code from the redirect.
     code: String,
+    /// The PKCE code verifier.
     code_verifier: String,
+    /// The redirect URI the hand-off started with.
     redirect_uri: String,
 }
 
-#[derive(Serialize)]
+/// The app's new session: its access token and refresh token.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = NativeTokenResponse)]
 struct TokenResponse {
     #[serde(flatten)]
     token: IssuedToken,
@@ -583,8 +686,17 @@ fn refused(message: &str) -> ApiError {
     ApiError::new(ErrorCode::InvalidCredentials, message.to_owned())
 }
 
-/// `POST /v1/login-requests/native/token`: the code, its verifier and the
-/// redirect URI, with a DPoP proof for this URL made with the request's key.
+/// Exchanges a native login hand-off's code.
+///
+/// The app sends the code, its PKCE verifier and the redirect URI, with a
+/// DPoP proof for this URL made with the key the hand-off named, for a new
+/// session of its own, bound to that key. A code presented again revokes
+/// the session it started. Paced.
+#[utoipa::path(post, path = "/login-requests/native/token", operation_id = "native_token",
+    tag = "login-requests",
+    params(("DPoP" = String, Header, description = "A DPoP proof made with the key the hand-off named")),
+    request_body = TokenRequest,
+    responses((status = 200, body = TokenResponse, headers(("Cache-Control" = String, description = "`no-store`")))))]
 // r[impl session.native-handoff.dpop]
 // r[impl session.native-handoff.pkce]
 // r[impl session.native-handoff.session]
