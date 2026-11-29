@@ -47,8 +47,8 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
 - Liveness (`/healthz`) and readiness (`/readyz`: database reachable and no pending migrations) on every listener.
 - The typed error model: `{"error": {"code": "SCREAMING_SNAKE_CASE", "message": "..."}}`, including for unknown endpoints and methods.
 - Graceful shutdown on Ctrl-C and SIGTERM.
-- Subject-facing surface (`/v1`):
-  - `login/password` and `login/secret-key`, rate limited per identifier, with failures that reveal nothing
+- Subject-facing surface (`/v1`). The bullets below describe behaviour; [HTTP endpoints](../../docs/reference/http-endpoints.md) lists every route of every surface:
+  - `login/password` and `login/secret-key`, rate limited per identifier and per client address ([login rate limits](../../docs/reference/errors.md#login-rate-limits)), with failures that reveal nothing
   - `refresh`, with rotation and reuse detection
   - `sign-out` and `sign-out/others`
   - browser clients get the refresh token as an `HttpOnly` cookie and must pass Origin and `X-Konklav-Client` checks; password, email-link (on `complete`), phone-code and invite logins all take `client` and `flags` the same way
@@ -78,6 +78,9 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
   - `/v1/entitlements/{subject}[/{tenant}]`
   - `/v1/check`, which decides from current state, session validity included
   - `/v1/erased-subjects?since=&after=&limit=`, the erased subjects in the order they were erased, for catching up on `subject.erased` events the feed no longer holds
+  - `/v1/registered-scopes/{kind}/{id}`, a registered scope with its containing scopes
+  - `/v1/session-states/{id}`, a session's current state, as `session.changed` carries it
+  - the change feed: `/v1/events` (Server-Sent Events) and `/v1/events/batch` (pages); see [change-feed events](../../docs/reference/events.md)
 - Control-plane surface (`/v1`):
   - subjects (idempotent `PUT`, disable and enable; a subject's read lists its credentials and MFA factors, never their secrets)
   - erasure (`POST /v1/subjects/{id}/erase` removes all personal data Konklav holds about a subject and leaves the erased subject; it needs `konklav:subjects:erase`, and later writes to the subject answer `SUBJECT_ERASED`; see [erasure](../../docs/architecture/erasure.md))

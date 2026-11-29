@@ -42,6 +42,37 @@ Each code always comes with the same HTTP status.
 | `DATABASE_UNAVAILABLE` | 503 | The database can't be reached. Also answered by `/readyz`. |
 | `MIGRATIONS_PENDING` | 503 | Answered by `/readyz` while migrations are pending: run `konklav-server migrate`. |
 
+## Login rate limits
+
+Failed sign-in attempts are counted, and once a limit is passed further
+attempts answer `RATE_LIMITED` until enough failures fall out of the window.
+An attempt counts as a failure while it is being checked, so a burst of
+concurrent attempts can't all get through.
+
+Per login identifier and credential kind, counting password logins (and
+the password checks of step-up and password change), secret-key, passkey
+and phone-code logins, and invite redemptions with an existing account:
+
+| Window | Failures allowed |
+|---|---|
+| 10 minutes | 30 |
+| 1 hour | 60 |
+| 24 hours | 120 |
+
+Per client address, across identifiers, and counting invite-token checks
+too:
+
+| Window | Failures allowed |
+|---|---|
+| 10 minutes | 100 |
+| 24 hours | 1000 |
+
+The client address is the connection's or, when the connection comes from
+one of `listen.trusted_proxies`, the last address in `X-Forwarded-For` that
+isn't a trusted proxy. These limits
+are fixed; they aren't configurable. Relying systems rate limit their own
+operations with the relying SDK's rate limits.
+
 ## OAuth 2.0 errors
 
 The OpenID provider's endpoints under `/v1/oauth2/` (token, authorization,
