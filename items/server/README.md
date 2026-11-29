@@ -105,7 +105,7 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
 
 - CLI: `konklav-server --config <file> --secrets <file> <serve|migrate|check-config|bootstrap|export>`.
   - The file paths can also come from `KONKLAV_CONFIG` and `KONKLAV_SECRETS`.
-- Configuration: the contexts in `src/config.rs`:
+- Configuration: the contexts in `src/config.rs`, summarised here; [the configuration reference](../../docs/reference/configuration.md) lists every setting with its default:
   - `listen`, `database`, `telemetry` (logs, and traces, metrics and logs over OTLP)
   - `tokens`: issuer, audience, lifetimes, signing-key PEM files, and `dpop_urls`: the base URLs clients address the subject-facing and control-plane surfaces at, which DPoP proofs must name (by default the issuer and each allowed browser origin, with and without the console's `/control` prefix; set it to list other proxy prefixes, or a control plane on a base URL of its own, which the operator CLI names with `--control-url`)
   - `history`: `enabled` (default off) and `retention_days` (default 90). Applied at startup, so every instance on a database must agree; turning it off discards what was recorded
@@ -121,7 +121,7 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
   - `access_requests`: the `tenants` that take access requests, or `all_tenants true`, and `retry_after_denial_hours` (default 168). Without it, nobody can ask
 
   The development config is in `config/dev.styx` and `config/dev.secrets.styx`.
-- HTTP: health endpoints at the root; versioned endpoints under `/v1`. Each surface's routes are in `src/surface.rs`.
+- HTTP: health endpoints at the root; versioned endpoints under `/v1`. [HTTP endpoints](../../docs/reference/http-endpoints.md) lists every route of each surface, and the control plane's [API document](openapi/control-plane.json) has its schemas. Errors are listed in [errors](../../docs/reference/errors.md).
 
 ## Relationships
 
@@ -213,6 +213,7 @@ mise run test
 
 ## Traceability and related docs
 
+- [Reference](../../docs/reference/README.md): configuration, endpoints, events, errors and environment variables
 - [Platform spec](../../docs/spec/platform.md)
 - [overview](../../docs/architecture/overview.md)
 - [Traceability guidance](../../docs/traceability-guidance.md)

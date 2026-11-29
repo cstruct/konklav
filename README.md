@@ -171,8 +171,12 @@ see [`items/login`](items/login/README.md).
   [Python binding](items/py/README.md) or the
   [native Rust client](items/relying-client/README.md), on top of the
   [relying core](items/relying/README.md).
-- **Operating it:** the [server](items/server/README.md) (commands,
-  configuration, every endpoint), the [console](items/console/README.md),
+- **Looking things up:** [`docs/reference/`](docs/reference/README.md)
+  lists every configuration setting, endpoint, change-feed event, error code
+  and environment variable, and [`CHANGELOG.md`](CHANGELOG.md) what each
+  release changed.
+- **Operating it:** the [server](items/server/README.md), the
+  [console](items/console/README.md),
   the [operator CLI](items/cli/README.md),
   and [bootstrap sets](items/bootstrap/README.md) for seeding and
   importing.

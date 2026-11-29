@@ -143,6 +143,7 @@ cargo test -p konklav-server --test cli    # the library against a real server
 
 ## Traceability and related docs
 
+- `konklav <command> --help` lists every flag, and [environment variables](../../docs/reference/environment.md#konklav-operator-cli) lists what the CLI reads from the environment
 - [Operator CLI spec](../../docs/spec/software-items/cli.md)
 - [Native login hand-off](../../docs/spec/authentication.md#native-login-hand-off) and [DPoP on Konklav's own surfaces](../../docs/architecture/proof-of-possession.md)
 - [Traceability guidance](../../docs/traceability-guidance.md)
