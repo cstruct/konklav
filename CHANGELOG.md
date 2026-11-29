@@ -1,6 +1,6 @@
 # Changelog
 
-This file lists what each Konklav release added, changed, deprecated, removed or fixed, for people who run Konklav and for those who integrate relying systems with it. Versions follow the server, `konklav-server`. Every package (the Docker image `konklav/konklav`, the published Rust crates and the Python packages `konklav-relying`, `konklav-control-plane` and `konklav-fastapi`) is released at the same version, and packages require each other at exactly that version. Release archives and notes are on [GitHub releases](https://github.com/cstruct/konklav/releases). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+This file lists what each Konklav release added, changed, deprecated, removed or fixed, for people who run Konklav and for those who integrate relying systems with it. Versions follow the server, `konklav-server`. Every package (the Docker image `cstruct/konklav`, the published Rust crates and the Python packages `konklav-relying`, `konklav-control-plane` and `konklav-fastapi`) is released at the same version, and packages require each other at exactly that version. Release archives and notes are on [GitHub releases](https://github.com/cstruct/konklav/releases). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Each release that adds database migrations says so under Upgrading. Run `konklav-server migrate` before serving the new version: `/readyz` reports not ready while migrations are pending.
 
@@ -10,8 +10,13 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 - Reference documentation in [`docs/reference/`](docs/reference/README.md): every configuration setting, HTTP endpoint, change-feed event, error code and environment variable. And this changelog.
 
+- A guide to a first relying system, [`docs/guides/first-integration.md`](docs/guides/first-integration.md), carrying on from the quickstart.
+- A deployment to start from, [`examples/deployment`](examples/deployment/README.md): the image and PostgreSQL in Docker Compose, with fresh secrets.
+- `subject.changed` and `break_glass.used` are now listed among the feed's event kinds in the spec. Both were already emitted.
+
 ### Fixed
 
+- The docs named the container image `konklav/konklav`; releases publish it as `cstruct/konklav`.
 - The README quickstart builds the login page and creates the ID-token key the development configuration needs, without which `serve` fails at startup.
 
 ## [1.11.1] - 2026-11-27
@@ -274,7 +279,7 @@ First release of Konklav, a standalone identity and access service on PostgreSQL
 - The control plane, authorized by `konklav:` capabilities, and the operators' console.
 - A bulk import API and the `bootstrap` command.
 - OpenID Connect in both directions, peering between Konklav instances and workload tokens.
-- The Docker image `konklav/konklav` for linux/amd64 and linux/arm64, and server and console archives on the GitHub release.
+- The Docker image `cstruct/konklav` for linux/amd64 and linux/arm64, and server and console archives on the GitHub release.
 
 The `v1` tag holds an earlier prototype backed by Feldera, which is not documented here.
 

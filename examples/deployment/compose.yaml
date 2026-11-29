@@ -1,0 +1,65 @@
+# Konklav from its container image, with PostgreSQL. See README.md.
+#
+#   ./init.sh
+#   docker compose up -d --wait
+#
+# KONKLAV_VERSION picks the image's tag (latest by default; pin it in a real
+# deployment). The ports are published on 127.0.0.1 only.
+name: konklav-deployment
+
+x-konklav: &konklav
+  image: cstruct/konklav:${KONKLAV_VERSION:-latest}
+  volumes:
+    - ./config.styx:/etc/konklav/config.styx:ro
+    - ./secrets/secrets.styx:/etc/konklav/secrets.styx:ro
+    - ./secrets/keys:/etc/konklav/keys:ro
+
+services:
+  # PostgreSQL 18 with pg_jsonschema, which Konklav needs, built from the
+  # repository's dev/postgres. Any PostgreSQL 18 with the extension will do.
+  postgres:
+    image: konklav-dev-postgres:18.6-jsonschema0.3.4
+    build: ../../dev/postgres
+    environment:
+      POSTGRES_USER: konklav
+      POSTGRES_DB: konklav
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U konklav -d konklav"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  # Applies pending migrations, then exits. Run it before each upgrade.
+  migrate:
+    <<: *konklav
+    command: ["migrate"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  konklav:
+    <<: *konklav
+    command: ["serve"]
+    restart: unless-stopped
+    ports:
+      # The subject-facing surface: put an https reverse proxy in front of
+      # it in a real deployment.
+      - "127.0.0.1:8080:8080"
+      # The relying and control-plane surfaces: keep them on your internal
+      # network.
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    # The image has no shell or curl to check itself with; /readyz on any
+    # port says whether it is ready.
+
+secrets:
+  db-password:
+    file: ./secrets/db-password
+
+volumes:
+  postgres-data:

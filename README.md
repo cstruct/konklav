@@ -230,15 +230,17 @@ The image runs `konklav-server serve` as a non-root user. Mount
 `/etc/konklav`:
 
 ```sh
-docker run --rm -v ./deploy:/etc/konklav:ro konklav/konklav migrate
-docker run -v ./deploy:/etc/konklav:ro -p 8080-8082:8080-8082 konklav/konklav
+docker run --rm -v ./deploy:/etc/konklav:ro cstruct/konklav migrate
+docker run -v ./deploy:/etc/konklav:ro -p 8080-8082:8080-8082 cstruct/konklav
 ```
 
-[`config/dev.styx`](config/dev.styx) and
-[`config/dev.secrets.styx`](config/dev.secrets.styx) show the shape of both
-files, and [`items/server`](items/server/README.md) describes the settings.
-The database must be PostgreSQL 18 with `pg_jsonschema`;
-[`dev/postgres`](dev/postgres/Dockerfile) builds such an image.
+[`examples/deployment`](examples/deployment/README.md) runs the image with
+PostgreSQL in Docker Compose, with a configuration to start a real
+deployment from and a script that makes fresh secrets.
+[`docs/reference/configuration.md`](docs/reference/configuration.md)
+describes every setting. The database must be PostgreSQL 18 with
+`pg_jsonschema`; [`dev/postgres`](dev/postgres/Dockerfile) builds such an
+image.
 
 ## Stack
 
