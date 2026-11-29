@@ -1,4 +1,4 @@
-//! The `OpenAPI` document for the control-plane surface.
+//! The `OpenAPI` documents for the control-plane and relying surfaces.
 
 use utoipa::openapi::extensions::ExtensionsBuilder;
 use utoipa::openapi::path::{Operation, PathItem};
@@ -7,7 +7,7 @@ use utoipa::openapi::{ContentBuilder, Ref, ResponseBuilder};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{AppState, control_api};
+use crate::{AppState, control_api, relying_api};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -20,11 +20,22 @@ use crate::{AppState, control_api};
 )]
 struct ControlPlaneDoc;
 
-/// Adds what every control-plane operation shares: bearer authentication
-/// and the error envelope as the default response.
-struct ControlPlane;
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Konklav relying surface",
+        description = "For relying systems, authenticated as service principals with an access token from `POST /v1/login/secret-key` on the subject-facing surface. Signing keys are at `/.well-known/jwks.json`, outside `/v1`. Event payloads are described in Konklav's change-feed reference.",
+    ),
+    components(schemas(konklav_api::ErrorResponse)),
+    security(("bearer" = [])),
+)]
+struct RelyingDoc;
 
-impl Modify for ControlPlane {
+/// Adds what every operation of a document shares: bearer authentication
+/// and the error envelope as the default response.
+struct Shared;
+
+impl Modify for Shared {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
         let components = openapi.components.get_or_insert_with(Default::default);
         components.add_security_scheme(
@@ -101,30 +112,49 @@ pub fn control_plane() -> String {
         // Any operator may send a batch; each operation needs its own.
         .nest("/v1", crate::batch_api::batch())
         .into_openapi();
-    ControlPlane.modify(&mut openapi);
+    Shared.modify(&mut openapi);
+    openapi.to_pretty_json().expect("the document serializes")
+}
+
+/// The relying surface's `OpenAPI` document, as pretty-printed JSON.
+///
+/// # Panics
+///
+/// Never: the document is built from types that always serialize.
+// r[impl item.api.document]
+#[must_use]
+pub fn relying() -> String {
+    let mut openapi = OpenApiRouter::with_openapi(RelyingDoc::openapi())
+        .nest("/v1", relying_api::routes())
+        .into_openapi();
+    Shared.modify(&mut openapi);
     openapi.to_pretty_json().expect("the document serializes")
 }
 
 #[cfg(test)]
 mod tests {
-    const COMMITTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/openapi/control-plane.json");
-
-    /// The committed document matches the code. Rerun with
-    /// `KONKLAV_UPDATE_OPENAPI=1` to rewrite it after an API change.
+    /// The committed documents match the code. Rerun with
+    /// `KONKLAV_UPDATE_OPENAPI=1` to rewrite them after an API change.
     // r[verify item.api.document]
     // r[verify item.api.schemas]
     #[test]
     fn committed_document_is_current() {
-        let generated = super::control_plane() + "\n";
-        if std::env::var_os("KONKLAV_UPDATE_OPENAPI").is_some() {
-            std::fs::write(COMMITTED, &generated).expect("writes the document");
-            return;
+        for (file, generated) in [
+            ("control-plane.json", super::control_plane()),
+            ("relying.json", super::relying()),
+        ] {
+            let committed = format!("{}/openapi/{file}", env!("CARGO_MANIFEST_DIR"));
+            let generated = generated + "\n";
+            if std::env::var_os("KONKLAV_UPDATE_OPENAPI").is_some() {
+                std::fs::write(&committed, &generated).expect("writes the document");
+                continue;
+            }
+            let current = std::fs::read_to_string(&committed).unwrap_or_default();
+            assert!(
+                current == generated,
+                "{committed} is stale; rerun with KONKLAV_UPDATE_OPENAPI=1"
+            );
         }
-        let committed = std::fs::read_to_string(COMMITTED).unwrap_or_default();
-        assert!(
-            committed == generated,
-            "{COMMITTED} is stale; rerun with KONKLAV_UPDATE_OPENAPI=1"
-        );
     }
 
     /// Every operation names the capability its guard requires.

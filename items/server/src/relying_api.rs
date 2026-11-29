@@ -2,33 +2,42 @@
 //! central check API, and the list of erased subjects. Callers authenticate
 //! as service principals.
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use chrono::{DateTime, Utc};
-use konklav_authz::Scope;
-use konklav_authz::{
-    Decision, EntitlementSet, Requirements, RouteAuthority, evaluate_with_route_authority,
+use konklav_api::{
+    CheckRequest, CheckResponse, ErasedSubject, ErasedSubjectPage, ErasedSubjectQuery,
+    RegisteredScope,
 };
-use konklav_core::{Cursor, SubjectId, TenantId};
-use konklav_store::registered_scopes::{self, RegisteredScope};
+use konklav_authz::Scope;
+use konklav_authz::{Decision, EntitlementSet, evaluate_with_route_authority};
+use konklav_core::{SubjectId, TenantId};
+use konklav_store::registered_scopes;
 use konklav_store::sessions::Stage;
 use konklav_store::subjects::{self, SubjectKind};
 use konklav_store::{Connection, StoreError, compile_input};
-use serde::{Deserialize, Serialize};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
-use crate::AppState;
 use crate::error::{ApiError, ApiJson, ErrorCode};
 use crate::subject_api::{authenticate, verify_access_token_for};
+use crate::{AppState, transport};
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/entitlements/{subject}", get(global_entitlements))
-        .route("/entitlements/{subject}/{tenant}", get(tenant_entitlements))
-        .route("/check", post(check))
-        .route("/registered-scopes/{kind}/{id}", get(registered_scope))
-        .route("/erased-subjects", get(erased_subjects))
+/// The relying surface's `/v1` routes: authorization and the change feed,
+/// with the `OpenAPI`
+/// description of each taken from its handler's `#[utoipa::path]`.
+pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    authorization().merge(crate::feed::routes())
+}
+
+fn authorization() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(global_entitlements))
+        .routes(routes!(tenant_entitlements))
+        .routes(routes!(check))
+        .routes(routes!(registered_scope))
+        .routes(routes!(erased_subjects))
 }
 
 /// Only service principals may use the relying surface, with a session
@@ -76,7 +85,13 @@ fn parse_subject(value: &str) -> Result<SubjectId, ApiError> {
         .map_err(|_| ApiError::invalid_request("subject is not a valid identifier"))
 }
 
-/// `GET /v1/entitlements/{subject}`: global entitlements only.
+/// A subject's global entitlement set.
+///
+/// The entitlements its global role assignments grant, for tokens that
+/// name no tenant.
+#[utoipa::path(get, path = "/entitlements/{subject}", operation_id = "global_entitlements", tag = "entitlements",
+    params(("subject" = SubjectId, Path)),
+    responses((status = 200, body = EntitlementSet)))]
 async fn global_entitlements(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -88,8 +103,14 @@ async fn global_entitlements(
     Ok(Json(compile_for(&mut conn, subject, None).await?))
 }
 
-/// `GET /v1/entitlements/{subject}/{tenant}`
+/// A subject's entitlement set in a tenant.
+///
+/// What its membership's and its global role assignments grant there, with
+/// the tenant's portable facts.
 // r[impl authz.api.entitlements]
+#[utoipa::path(get, path = "/entitlements/{subject}/{tenant}", operation_id = "tenant_entitlements", tag = "entitlements",
+    params(("subject" = SubjectId, Path), ("tenant" = String, Path, description = "A tenant id, a tenant key or `root`")),
+    responses((status = 200, body = EntitlementSet)))]
 async fn tenant_entitlements(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -102,33 +123,18 @@ async fn tenant_entitlements(
     Ok(Json(compile_for(&mut conn, subject, Some(tenant)).await?))
 }
 
-#[derive(Deserialize)]
-struct CheckRequest {
-    /// The access token presented to the relying system.
-    token: String,
-    #[serde(default)]
-    requirements: Requirements,
-    /// The audiences the relying system accepts; Konklav's own when absent.
-    audiences: Option<Vec<String>>,
-    /// The route authority of the request's allowed route decision, for a
-    /// later decision of the same request; absent for a route decision.
-    // r[impl authz.api.check-route-authority]
-    route_authority: Option<RouteAuthority>,
-}
-
-#[derive(Serialize)]
-struct CheckResponse {
-    #[serde(flatten)]
-    decision: Decision,
-    revision: Option<Cursor>,
-}
-
-/// `POST /v1/check`: decides from current state, including whether the
-/// token's session is still valid.
+/// Decides from current state.
+///
+/// Verifies the token, including whether its session is still valid, and
+/// evaluates the requirements against the subject's current entitlements.
+/// A refused token is a `deny` with reason `invalid_token`, not an error.
 // r[impl authz.api.check]
 // r[impl authz.api.check-equivalence]
 // r[impl authz.api.check-route-authority]
 // r[depends item.authz.single-evaluator]
+#[utoipa::path(post, path = "/check", operation_id = "check", tag = "decisions",
+    request_body = CheckRequest,
+    responses((status = 200, body = CheckResponse)))]
 async fn check(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -184,10 +190,14 @@ async fn check(
     }))
 }
 
-/// `GET /v1/registered-scopes/{kind}/{id}`: a registered scope's tenant,
-/// state and containing scopes, so a relying core can decide requirements
-/// that name it.
+/// A registered scope.
+///
+/// Its tenant, state and containing scopes, so a relying core can decide
+/// requirements that name it.
 // r[impl authz.registered.api]
+#[utoipa::path(get, path = "/registered-scopes/{kind}/{id}", operation_id = "registered_scope", tag = "registered-scopes",
+    params(("kind" = String, Path, description = "A registered scope kind"), ("id" = String, Path)),
+    responses((status = 200, body = RegisteredScope)))]
 async fn registered_scope(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -195,46 +205,24 @@ async fn registered_scope(
 ) -> Result<Json<RegisteredScope>, ApiError> {
     let mut conn = state.pool.get().await?;
     require_service(&state, &mut conn, &headers).await?;
-    Ok(Json(
-        registered_scopes::get(&mut conn, &Scope { kind, id }).await?,
-    ))
+    let scope = registered_scopes::get(&mut conn, &Scope { kind, id }).await?;
+    Ok(Json(transport::registered_scope(scope)))
 }
 
-#[derive(Deserialize)]
-struct ErasedQuery {
-    /// Only subjects erased at or after this time, in seconds since the
-    /// epoch; every erased subject when absent.
-    since: Option<i64>,
-    /// The `next` of the previous page.
-    after: Option<SubjectId>,
-    limit: Option<i64>,
-}
-
-/// One erased subject, in the form of a `subject.erased` event's payload.
-#[derive(Serialize)]
-struct ErasedSubject {
-    subject: SubjectId,
-    /// Seconds since the epoch.
-    erased_at: i64,
-}
-
-#[derive(Serialize)]
-struct ErasedPage {
-    subjects: Vec<ErasedSubject>,
-    /// Pass as `after`, with the same `since`, for the next page; absent on
-    /// the last.
-    next: Option<SubjectId>,
-}
-
-/// `GET /v1/erased-subjects`: the erased subjects in the order they were
-/// erased, so a relying system that missed `subject.erased` events can
-/// catch up. Unlike the feed, the list is never pruned.
+/// Lists erased subjects.
+///
+/// The erased subjects in the order they were erased, so a relying system
+/// that missed `subject.erased` events can catch up. Unlike the feed, the
+/// list is never pruned.
 // r[impl subject.erasure.list]
+#[utoipa::path(get, path = "/erased-subjects", operation_id = "erased_subjects", tag = "erasure",
+    params(ErasedSubjectQuery),
+    responses((status = 200, body = ErasedSubjectPage)))]
 async fn erased_subjects(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<ErasedQuery>,
-) -> Result<Json<ErasedPage>, ApiError> {
+    Query(query): Query<ErasedSubjectQuery>,
+) -> Result<Json<ErasedSubjectPage>, ApiError> {
     let limit = query.limit.unwrap_or(100).clamp(1, 1000);
     let since = query
         .since
@@ -256,7 +244,7 @@ async fn erased_subjects(
     let next = (i64::try_from(erased.len()) == Ok(limit))
         .then(|| erased.last().map(|last| last.id))
         .flatten();
-    Ok(Json(ErasedPage {
+    Ok(Json(ErasedSubjectPage {
         subjects: erased
             .iter()
             .map(|erased| ErasedSubject {

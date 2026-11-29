@@ -4,9 +4,10 @@ Every HTTP endpoint `konklav-server` serves, by surface. This page is a
 lookup reference; the specs in [`docs/spec/`](../spec/README.md) are
 normative, and the routes themselves are wired in
 [`items/server/src/surface.rs`](../../items/server/src/surface.rs). The
-control-plane surface is described in full, with request and response
-schemas, by its API document,
-[`items/server/openapi/control-plane.json`](../../items/server/openapi/control-plane.json).
+control-plane and relying surfaces are described in full, with request and
+response schemas, by their API documents,
+[`items/server/openapi/control-plane.json`](../../items/server/openapi/control-plane.json)
+and [`items/server/openapi/relying.json`](../../items/server/openapi/relying.json).
 
 ## Listeners
 
@@ -248,7 +249,9 @@ the issuer root. These paths exist only with `login_page` enabled.
 Used by [relying systems](../spec/relying-systems.md) to fetch keys and
 authorization data, ask for decisions and read events. Every `/v1` endpoint
 here needs a **service principal**. `/.well-known/jwks.json` is also served
-here (see [listeners](#listeners)).
+here (see [listeners](#listeners)). The surface's API document,
+[`relying.json`](../../items/server/openapi/relying.json), has every
+request and response schema.
 
 ### Entitlements and checks
 

@@ -7,9 +7,12 @@ use crate::{Cursor, SessionId, SubjectId, TenantId};
 
 /// One event as served by the change feed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FeedEvent {
     pub cursor: Cursor,
     pub kind: String,
+    /// The kind's payload; see the change-feed reference.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     pub payload: serde_json::Value,
 }
 
@@ -23,6 +26,7 @@ pub const POSITION: &str = "position";
 
 /// `session.changed`: enough to apply without calling back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SessionChanged {
     pub session: SessionId,
     pub subject: SubjectId,

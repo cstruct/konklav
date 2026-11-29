@@ -1,7 +1,8 @@
 //! Transport types of Konklav's HTTP surfaces: the request and response
 //! bodies the server and its clients share, each with an `OpenAPI` schema.
 //!
-//! Only the control-plane surface is here so far. The server converts its
+//! The control-plane and relying surfaces are here; the subject-facing
+//! surface isn't yet. The server converts its
 //! storage models to these types at the boundary, so a storage change can't
 //! change the API by accident. Authorization's wire types, which relying
 //! systems read too, are `konklav-authz`'s own and are re-exported here.
@@ -22,6 +23,7 @@ mod keys;
 mod metadata;
 mod oidc_clients;
 mod registered_scopes;
+mod relying;
 mod roles;
 mod sessions;
 mod shares;
@@ -58,9 +60,10 @@ pub use invites::{
 pub use keys::{RevokedKey, SigningKey};
 pub use konklav_authz::{
     ActionExplanation, Check, Contribution, Decision, DecisionExplanation, DenyReason, Effect,
-    Entitlements, Explanation, Group, Obligation, Policy, Reason, Requirements, Scope,
-    ScopeRequirement, Shared, StepUp,
+    EntitlementSet, Entitlements, Explanation, Group, Obligation, Policy, Reason, Requirements,
+    RouteAuthority, Scope, ScopeRequirement, Shared, StepUp,
 };
+pub use konklav_core::feed::{FeedEvent, SessionChanged};
 pub use metadata::MetadataQuery;
 pub use oidc_clients::{
     IdTokenAlgorithm, OidcClient, OidcClientDefinition, OidcClientKind, OidcClientSecret,
@@ -68,6 +71,10 @@ pub use oidc_clients::{
 pub use registered_scopes::{
     RecordRegisteredScope, RegisteredScope, RegisteredScopeBatch, RegisteredScopeChange,
     RegisteredScopeChanges, RegisteredScopeState,
+};
+pub use relying::{
+    CheckRequest, CheckResponse, ErasedSubject, ErasedSubjectPage, ErasedSubjectQuery, EventPage,
+    EventQuery,
 };
 pub use roles::{Deleted, PutRole, Role};
 pub use sessions::{

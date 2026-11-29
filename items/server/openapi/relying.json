@@ -1,0 +1,1487 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Konklav relying surface",
+    "description": "For relying systems, authenticated as service principals with an access token from `POST /v1/login/secret-key` on the subject-facing surface. Signing keys are at `/.well-known/jwks.json`, outside `/v1`. Event payloads are described in Konklav's change-feed reference.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1.11.1"
+  },
+  "paths": {
+    "/v1/check": {
+      "post": {
+        "tags": [
+          "decisions"
+        ],
+        "summary": "Decides from current state.",
+        "description": "Verifies the token, including whether its session is still valid, and\nevaluates the requirements against the subject's current entitlements.\nA refused token is a `deny` with reason `invalid_token`, not an error.",
+        "operationId": "check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entitlements/{subject}": {
+      "get": {
+        "tags": [
+          "entitlements"
+        ],
+        "summary": "A subject's global entitlement set.",
+        "description": "The entitlements its global role assignments grant, for tokens that\nname no tenant.",
+        "operationId": "global_entitlements",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementSet"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entitlements/{subject}/{tenant}": {
+      "get": {
+        "tags": [
+          "entitlements"
+        ],
+        "summary": "A subject's entitlement set in a tenant.",
+        "description": "What its membership's and its global role assignments grant there, with\nthe tenant's portable facts.",
+        "operationId": "tenant_entitlements",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
+          },
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "A tenant id, a tenant key or `root`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntitlementSet"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/erased-subjects": {
+      "get": {
+        "tags": [
+          "erasure"
+        ],
+        "summary": "Lists erased subjects.",
+        "description": "The erased subjects in the order they were erased, so a relying system\nthat missed `subject.erased` events can catch up. Unlike the feed, the\nlist is never pruned.",
+        "operationId": "erased_subjects",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Only subjects erased at or after this time, in seconds since the\nepoch; every erased subject when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` of the previous page.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, from 1 to 1000; 100 by default.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasedSubjectPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "feed"
+        ],
+        "summary": "Streams the change feed.",
+        "description": "Server-Sent Events: each event's `id` is its cursor, its `event` its\nkind and its `data` a `FeedEvent` as JSON. The stream starts with a\n`position` or a `reset` event, sends `caught_up` once it has served what\nwas there, and a `:heartbeat` comment every 10 seconds while idle.\nReconnect with `Last-Event-ID` to resume.",
+        "operationId": "stream_events",
+        "parameters": [
+          {
+            "name": "kinds",
+            "in": "query",
+            "description": "Comma-separated event kinds; every kind when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Resume after this cursor. On the stream, `Last-Event-ID` wins.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "For a batch: at most this many events, from 1 to 1000; 200 by\ndefault.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "description": "Resume after this cursor",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A stream of Server-Sent Events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events/batch": {
+      "get": {
+        "tags": [
+          "feed"
+        ],
+        "summary": "Reads a page of the change feed.",
+        "description": "The feed as paged JSON, for consumers that poll.",
+        "operationId": "batch_events",
+        "parameters": [
+          {
+            "name": "kinds",
+            "in": "query",
+            "description": "Comma-separated event kinds; every kind when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Resume after this cursor. On the stream, `Last-Event-ID` wins.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "For a batch: at most this many events, from 1 to 1000; 200 by\ndefault.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registered-scopes/{kind}/{id}": {
+      "get": {
+        "tags": [
+          "registered-scopes"
+        ],
+        "summary": "A registered scope.",
+        "description": "Its tenant, state and containing scopes, so a relying core can decide\nrequirements that name it.",
+        "operationId": "registered_scope",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "A registered scope kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredScope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/session-states/{id}": {
+      "get": {
+        "tags": [
+          "feed"
+        ],
+        "summary": "A session's state.",
+        "description": "In the same shape as a `session.changed` payload, for caches that\nhaven't seen one yet.",
+        "operationId": "session_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SessionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CheckRequest": {
+        "type": "object",
+        "description": "A `POST /v1/check` request: a token presented to the relying system and\nwhat the operation requires.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "audiences": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The audiences the relying system accepts; Konklav's own when absent."
+          },
+          "requirements": {
+            "$ref": "#/components/schemas/Requirements"
+          },
+          "route_authority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RouteAuthority",
+                "description": "The route authority of the request's allowed route decision, for a\nlater decision of the same request; absent for a route decision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "type": "string",
+            "description": "The access token presented to the relying system."
+          }
+        }
+      },
+      "CheckResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Decision"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "revision": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Cursor",
+                    "description": "The change-feed cursor the decision reflects; absent when the token\nwas refused before any state was read."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A decision from current state, with the cursor it was made at."
+      },
+      "Confinement": {
+        "type": "object",
+        "description": "A restrictive flag's confinement: the tenants a session carrying the\nflag may act in, as fact predicates that must all hold.\n\nUnknown members are refused rather than ignored, since ignoring one\nwould loosen the confinement.",
+        "properties": {
+          "tenant": {
+            "type": "object",
+            "description": "Tenant fact keys, each with the values the fact may have.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {}
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Confinements": {
+        "type": "object",
+        "description": "What deciding confinements and tenant fact requirements needs: the\ncatalog's confinements by flag, and the current values of the tenant's\nportable facts.",
+        "properties": {
+          "flags": {
+            "type": "object",
+            "description": "Confinements by the restrictive flag they belong to.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Confinement"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "tenant_facts": {
+            "type": "object",
+            "description": "The tenant's portable facts, which confinements and tenant fact\nrequirements are decided from; empty without a tenant."
+          }
+        }
+      },
+      "Cursor": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The position of an event in the change feed.\n\nCursors increase strictly with every event but may have gaps, so they are\nonly meaningful for ordering and resuming, never for counting."
+      },
+      "Decision": {
+        "oneOf": [
+          {
+            "type": "object",
+            "title": "DecisionAllow",
+            "required": [
+              "decision"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "allow"
+                ]
+              },
+              "obligations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Obligation"
+                },
+                "description": "One per share the decision relied on."
+              },
+              "vouches": {
+                "$ref": "#/components/schemas/RouteAuthority",
+                "description": "What the allow vouches for, as route authority for the\nrequest's later decisions when it is a route decision. Empty\nfor an allow made with route authority."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DecisionDeny",
+            "required": [
+              "reason",
+              "decision"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "deny"
+                ]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/DenyReason"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DecisionStepUp",
+            "description": "The caller may succeed after re-authenticating as described.",
+            "required": [
+              "requirement",
+              "decision"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "step_up"
+                ]
+              },
+              "requirement": {
+                "$ref": "#/components/schemas/StepUp"
+              }
+            }
+          }
+        ]
+      },
+      "DenyReason": {
+        "oneOf": [
+          {
+            "type": "string",
+            "title": "DenyReasonInvalidToken",
+            "description": "The token doesn't verify, or its session has ended or moved on.",
+            "enum": [
+              "invalid_token"
+            ]
+          },
+          {
+            "type": "string",
+            "title": "DenyReasonInvalidDpopProof",
+            "description": "The access token is sender-constrained and its DPoP proof is\nmissing or invalid, or a bearer token came under the `DPoP` scheme.",
+            "enum": [
+              "invalid_dpop_proof"
+            ]
+          },
+          {
+            "type": "string",
+            "title": "DenyReasonTokenKind",
+            "enum": [
+              "token_kind"
+            ]
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonRestrictedSession",
+            "description": "The session carries a restrictive flag the operation doesn't admit.",
+            "required": [
+              "restricted_session"
+            ],
+            "properties": {
+              "restricted_session": {
+                "type": "object",
+                "description": "The session carries a restrictive flag the operation doesn't admit.",
+                "required": [
+                  "flag"
+                ],
+                "properties": {
+                  "flag": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonConfinedSession",
+            "description": "The session carries a confined flag, and the token targets no tenant\nor one whose facts don't match the flag's confinement.",
+            "required": [
+              "confined_session"
+            ],
+            "properties": {
+              "confined_session": {
+                "type": "object",
+                "description": "The session carries a confined flag, and the token targets no tenant\nor one whose facts don't match the flag's confinement.",
+                "required": [
+                  "flag"
+                ],
+                "properties": {
+                  "flag": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonTenantFacts",
+            "description": "The token targets no tenant, or one whose facts fail the operation's\ntenant fact predicate on `fact`.",
+            "required": [
+              "tenant_facts"
+            ],
+            "properties": {
+              "tenant_facts": {
+                "type": "object",
+                "description": "The token targets no tenant, or one whose facts fail the operation's\ntenant fact predicate on `fact`.",
+                "required": [
+                  "fact"
+                ],
+                "properties": {
+                  "fact": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonMissingFlag",
+            "description": "The session lacks an assertive flag the operation requires.",
+            "required": [
+              "missing_flag"
+            ],
+            "properties": {
+              "missing_flag": {
+                "type": "object",
+                "description": "The session lacks an assertive flag the operation requires.",
+                "required": [
+                  "flag"
+                ],
+                "properties": {
+                  "flag": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "string",
+            "title": "DenyReasonNoTenant",
+            "description": "Tenant or scope requirements, but the token targets no tenant.",
+            "enum": [
+              "no_tenant"
+            ]
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonUnknownScope",
+            "description": "A required registered scope was never recorded, has been removed,\nor isn't in the tenant the requirement names.",
+            "required": [
+              "unknown_scope"
+            ],
+            "properties": {
+              "unknown_scope": {
+                "type": "object",
+                "description": "A required registered scope was never recorded, has been removed,\nor isn't in the tenant the requirement names.",
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "title": "DenyReasonMissingActions",
+            "required": [
+              "missing_actions"
+            ],
+            "properties": {
+              "missing_actions": {
+                "type": "object",
+                "required": [
+                  "actions"
+                ],
+                "properties": {
+                  "actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "uniqueItems": true
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "string",
+            "title": "DenyReasonNoToken",
+            "description": "Decided without a token, for a subject in a tenant, and the\noperation needs step-up, which only a token can show.",
+            "enum": [
+              "no_token"
+            ]
+          }
+        ]
+      },
+      "EntitlementSet": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Entitlements"
+          },
+          {
+            "type": "object",
+            "required": [
+              "subject_id",
+              "revision",
+              "restrictive_flags"
+            ],
+            "properties": {
+              "confinements": {
+                "$ref": "#/components/schemas/Confinements",
+                "description": "The catalog's confinements and the tenant's portable facts, so\nconfinements and tenant fact requirements can be decided without\nanother lookup."
+              },
+              "registered_kinds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The catalog's registered scope kinds, so a relying core knows which\nrequirements need a registered scope's record.",
+                "uniqueItems": true
+              },
+              "restrictive_flags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Restrictive session flags from the catalog, so the set can be\nevaluated without another lookup.",
+                "uniqueItems": true
+              },
+              "revision": {
+                "$ref": "#/components/schemas/Cursor",
+                "description": "The change-feed cursor the set was compiled at."
+              },
+              "subject_id": {
+                "$ref": "#/components/schemas/SubjectId"
+              },
+              "tenant_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TenantId",
+                    "description": "`None` for global-only sets (tokens without a tenant)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "An entitlement set as the relying surface serves it."
+      },
+      "Entitlements": {
+        "type": "object",
+        "description": "Effective allows for one subject in one tenant. Denies are already\nresolved, and an action granted at a higher level is not repeated below.",
+        "required": [
+          "global",
+          "tenant",
+          "scoped"
+        ],
+        "properties": {
+          "global": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "scoped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopedActions"
+            },
+            "description": "Actions granted at one scope each, as a list."
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Shared"
+            },
+            "description": "Other tenants' scopes shared with this tenant."
+          },
+          "tenant": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "vouches": {
+            "type": "object",
+            "description": "For each vouching action the set grants at any level, the actions\nit vouches for, with groups expanded.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ErasedSubject": {
+        "type": "object",
+        "description": "One erased subject, in the form of a `subject.erased` event's payload.",
+        "required": [
+          "subject",
+          "erased_at"
+        ],
+        "properties": {
+          "erased_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the epoch."
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectId"
+          }
+        }
+      },
+      "ErasedSubjectPage": {
+        "type": "object",
+        "description": "Erased subjects in the order they were erased.",
+        "required": [
+          "subjects"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "Pass as `after`, with the same `since`, for the next page; absent on\nthe last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErasedSubject"
+            }
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "For humans; it may change between releases."
+          },
+          "operation": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "For a failed batch: the failing operation's position, from zero.",
+            "minimum": 0
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "Stable, machine-readable error codes. Never rename a variant: add a new\none instead.",
+        "enum": [
+          "NOT_FOUND",
+          "METHOD_NOT_ALLOWED",
+          "INVALID_REQUEST",
+          "CONFLICT",
+          "SUBJECT_ERASED",
+          "PRECONDITION_FAILED",
+          "METADATA_TOO_LARGE",
+          "UNAUTHENTICATED",
+          "INVALID_CREDENTIALS",
+          "SESSION_ENDED",
+          "FORBIDDEN",
+          "RATE_LIMITED",
+          "OVERLOADED",
+          "SIGNING_KEY_UNAVAILABLE",
+          "CLAIMS_HOOK_UNAVAILABLE",
+          "INTERNAL",
+          "DATABASE_UNAVAILABLE",
+          "MIGRATIONS_PENDING"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "The body of every error response.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        }
+      },
+      "EventPage": {
+        "type": "object",
+        "description": "A page of the change feed.",
+        "required": [
+          "events",
+          "next",
+          "reset"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedEvent"
+            }
+          },
+          "next": {
+            "$ref": "#/components/schemas/Cursor",
+            "description": "Pass as `after` to continue."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "The requested cursor couldn't be resumed: treat cached state as\nstale."
+          }
+        }
+      },
+      "FeedEvent": {
+        "type": "object",
+        "description": "One event as served by the change feed.",
+        "required": [
+          "cursor",
+          "kind",
+          "payload"
+        ],
+        "properties": {
+          "cursor": {
+            "$ref": "#/components/schemas/Cursor"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object",
+            "description": "The kind's payload; see the change-feed reference."
+          }
+        }
+      },
+      "Obligation": {
+        "type": "object",
+        "description": "A share's attributes, for the relying system to apply to an allowed\noperation: Konklav doesn't interpret them.",
+        "required": [
+          "share",
+          "tenant",
+          "kind",
+          "id",
+          "attributes"
+        ],
+        "properties": {
+          "attributes": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareId"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owner tenant of the shared scope."
+          }
+        }
+      },
+      "RegisteredScope": {
+        "type": "object",
+        "description": "A relying system's object, recorded with its tenant and containing\nscopes.",
+        "required": [
+          "kind",
+          "id",
+          "tenant",
+          "containers",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "containers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            },
+            "description": "Scopes of kinds that aren't registered which the scope belongs to."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RegisteredScopeState"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/TenantId",
+            "description": "The owner tenant. A removed scope keeps it, so it can only be\nrecorded again in the same one."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RegisteredScopeState": {
+        "type": "string",
+        "description": "Whether a registered scope is recorded, or has been removed.",
+        "enum": [
+          "active",
+          "removed"
+        ]
+      },
+      "Requirements": {
+        "type": "object",
+        "description": "What an operation demands of the caller.",
+        "properties": {
+          "admit_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Restrictive session flags this operation tolerates.",
+            "uniqueItems": true
+          },
+          "global": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions required globally (independent of any tenant).",
+            "uniqueItems": true
+          },
+          "require_flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Assertive session flags this operation needs.",
+            "uniqueItems": true
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopeRequirement"
+            },
+            "description": "Actions required at scopes of the token's tenant."
+          },
+          "step_up": {
+            "$ref": "#/components/schemas/StepUp"
+          },
+          "tenant": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions required tenant-wide in the token's tenant.",
+            "uniqueItems": true
+          },
+          "tenant_facts": {
+            "type": "object",
+            "description": "Fact predicates the token's tenant must match: each tenant fact key\nwith the values the fact may have, such as\n`{\"tenant_type\": [\"client\"]}`.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {}
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "token_kinds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TokenKind"
+            },
+            "description": "Accepted token kinds; `tenant` only when absent.",
+            "uniqueItems": true
+          }
+        }
+      },
+      "RouteAuthority": {
+        "type": "object",
+        "description": "What an allowed route decision vouches for: vouched actions per\nplacement, where the vouching actions were required. Later decisions of\nthe same request are made with it\n(`authz.decision.route-authority`).",
+        "properties": {
+          "global": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Vouched for everywhere.",
+            "uniqueItems": true
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VouchedScope"
+            },
+            "description": "Vouched for at one scope each, and at the registered scopes it\ncontains."
+          },
+          "tenant": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Vouched for tenant-wide in the token's tenant and at its scopes.",
+            "uniqueItems": true
+          }
+        }
+      },
+      "Scope": {
+        "type": "object",
+        "description": "A resource inside a tenant. Konklav treats the id as opaque.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "ScopeRequirement": {
+        "type": "object",
+        "description": "Actions required at one scope. The relying system resolves its own\nresources into scopes before asking, except registered scopes, which\nit names alone.",
+        "required": [
+          "kind",
+          "id",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "tenant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TenantId",
+                "description": "The tenant that owns the scope, when it isn't the token's: then only\nshares of the scope with the token's tenant satisfy it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ScopedActions": {
+        "type": "object",
+        "description": "The actions granted at one scope.",
+        "required": [
+          "kind",
+          "id",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionChanged": {
+        "type": "object",
+        "description": "`session.changed`: enough to apply without calling back.",
+        "required": [
+          "session",
+          "subject",
+          "version",
+          "revoked",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectId"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a session."
+      },
+      "ShareId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a share of one tenant's scope with another tenant.\nCallers supply it when offering the share."
+      },
+      "Shared": {
+        "type": "object",
+        "description": "What a share grants one subject: the share's actions that the subject\nholds at the recipient.",
+        "required": [
+          "share",
+          "owner_tenant",
+          "kind",
+          "id",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "owner_tenant": {
+            "$ref": "#/components/schemas/TenantId"
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareId"
+          },
+          "valid_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "valid_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "StepUp": {
+        "type": "object",
+        "description": "Stronger or fresher authentication an operation needs.",
+        "properties": {
+          "allowed_methods": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Methods that count towards `min_methods`; any method when absent.",
+            "uniqueItems": true
+          },
+          "max_age_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last authentication must be at most this old."
+          },
+          "min_methods": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "At least this many distinct authentication methods.",
+            "minimum": 0
+          }
+        }
+      },
+      "SubjectId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a subject for its whole lifetime."
+      },
+      "TenantId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a tenant. Callers may supply their own UUID v7 values when\ncreating tenants."
+      },
+      "TokenKind": {
+        "type": "string",
+        "description": "What an access token may be used for.",
+        "enum": [
+          "partial",
+          "identity",
+          "tenant",
+          "reset_password",
+          "invite"
+        ]
+      },
+      "VouchedScope": {
+        "type": "object",
+        "description": "Vouched actions at one scope of the token's tenant.",
+        "required": [
+          "kind",
+          "id",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ]
+}

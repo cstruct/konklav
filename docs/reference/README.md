@@ -20,9 +20,11 @@ missing here, or a documented route isn't served.
 
 Elsewhere:
 
-- The control plane's [API document](../../items/server/openapi/control-plane.json)
-  (OpenAPI) has every request and response schema and each operation's
-  control-plane capability.
+- The API documents (OpenAPI) have every request and response schema: the
+  [control plane's](../../items/server/openapi/control-plane.json), with each
+  operation's control-plane capability, and the
+  [relying surface's](../../items/server/openapi/relying.json), for
+  generating a relying client in a language without a Konklav SDK.
 - [Bootstrap sets](../../items/bootstrap/README.md): the nested and CSV
   formats and their format versions.
 - The [operator CLI](../../items/cli/README.md): commands, profiles and exit

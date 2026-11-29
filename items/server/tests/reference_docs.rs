@@ -93,8 +93,9 @@ fn every_configuration_setting_is_documented() {
     fail_on(&problems, "The configuration reference");
 }
 
-/// Every method and path the server routes, with the control plane's
-/// taken from its API document, which is built from the same route groups.
+/// Every method and path the server routes, with the control plane's and
+/// the relying surface's taken from their API documents, which are built
+/// from the same routers.
 fn routes() -> BTreeSet<(String, String)> {
     // Modules whose routes sit at the root; the rest are nested under /v1.
     const ROOT: [&str; 2] = ["surface.rs", "login_page.rs"];
@@ -131,12 +132,14 @@ fn routes() -> BTreeSet<(String, String)> {
             }
         }
     }
-    let api: serde_json::Value =
-        serde_json::from_str(&read("items/server/openapi/control-plane.json")).unwrap();
-    for (path, operations) in api["paths"].as_object().unwrap() {
-        for verb in operations.as_object().unwrap().keys() {
-            if ["get", "post", "put", "patch", "delete"].contains(&verb.as_str()) {
-                routes.insert((verb.to_uppercase(), path.clone()));
+    for document in ["control-plane.json", "relying.json"] {
+        let api: serde_json::Value =
+            serde_json::from_str(&read(format!("items/server/openapi/{document}"))).unwrap();
+        for (path, operations) in api["paths"].as_object().unwrap() {
+            for verb in operations.as_object().unwrap().keys() {
+                if ["get", "post", "put", "patch", "delete"].contains(&verb.as_str()) {
+                    routes.insert((verb.to_uppercase(), path.clone()));
+                }
             }
         }
     }
