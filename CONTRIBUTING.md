@@ -16,6 +16,12 @@ with the [README](README.md).
 - **Software items:** each item under `items/` has a README written to
   [this standard](docs/software-item-readmes.md). Keep it current when the
   item changes.
+- **Reference and changelog:** a new setting, endpoint, error code, event
+  kind or environment variable goes into its page in
+  [`docs/reference/`](docs/reference/README.md), and a user-visible change
+  into the Unreleased section of [`CHANGELOG.md`](CHANGELOG.md).
+  `items/server/tests/reference_docs.rs` fails when a setting, route, error
+  code or event kind is missing from the reference.
 - **Larger work:** for complex features, substantial refactors or
   migrations, write a plan file following
   [`.agents/plans/PLANS.md`](.agents/plans/PLANS.md) before implementing.
@@ -26,6 +32,9 @@ with the [README](README.md).
 - `docs/spec/`: normative, Tracey-managed requirements.
 - `docs/architecture/`: rationale and design notes, starting with
   [`overview.md`](docs/architecture/overview.md).
+- `docs/reference/`: lookup pages for users: settings, endpoints, events,
+  errors and environment variables.
+- `docs/guides/`: walkthroughs for users.
 - `items/`: software items:
   - `core`: identifiers
   - `api`: transport types of the HTTP surfaces

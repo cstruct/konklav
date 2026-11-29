@@ -14,6 +14,10 @@ describe what the code does today. The normative rules are the specs in
 | [Environment variables](environment.md) | What the server, the operator CLI and the example delivery worker read from the environment |
 | [Changelog](../../CHANGELOG.md) | What each release added, changed and deprecated, and what to do when upgrading |
 
+`items/server/tests/reference_docs.rs` keeps these pages honest: it fails
+when a configuration setting, route, error code or event kind in the code is
+missing here, or a documented route isn't served.
+
 Elsewhere:
 
 - The control plane's [API document](../../items/server/openapi/control-plane.json)
