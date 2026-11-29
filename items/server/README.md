@@ -124,7 +124,7 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
   - `access_requests`: the `tenants` that take access requests, or `all_tenants true`, and `retry_after_denial_hours` (default 168). Without it, nobody can ask
 
   The development config is in `config/dev.styx` and `config/dev.secrets.styx`.
-- HTTP: health endpoints at the root; versioned endpoints under `/v1`. [HTTP endpoints](../../docs/reference/http-endpoints.md) lists every route of each surface, and the API documents of the [control plane](openapi/control-plane.json) and the [relying surface](openapi/relying.json) have their schemas. Errors are listed in [errors](../../docs/reference/errors.md).
+- HTTP: health endpoints at the root; versioned endpoints under `/v1`. [HTTP endpoints](../../docs/reference/http-endpoints.md) lists every route of each surface, and the API documents of the [control plane](openapi/control-plane.json), the [relying surface](openapi/relying.json) and the [subject-facing surface](openapi/subject.json) have their schemas. Errors are listed in [errors](../../docs/reference/errors.md).
 
 ## Relationships
 

@@ -4,10 +4,12 @@ Every HTTP endpoint `konklav-server` serves, by surface. This page is a
 lookup reference; the specs in [`docs/spec/`](../spec/README.md) are
 normative, and the routes themselves are wired in
 [`items/server/src/surface.rs`](../../items/server/src/surface.rs). The
-control-plane and relying surfaces are described in full, with request and
-response schemas, by their API documents,
-[`items/server/openapi/control-plane.json`](../../items/server/openapi/control-plane.json)
-and [`items/server/openapi/relying.json`](../../items/server/openapi/relying.json).
+surfaces' `/v1` endpoints are described in full, with request and response
+schemas, by their API documents:
+[`control-plane.json`](../../items/server/openapi/control-plane.json),
+[`relying.json`](../../items/server/openapi/relying.json) and
+[`subject.json`](../../items/server/openapi/subject.json), in
+`items/server/openapi/`.
 
 ## Listeners
 
@@ -81,6 +83,10 @@ served with `login_page`. The sections are described in
 Used by people and software to log in and manage their own sessions.
 Specified in [authentication](../spec/authentication.md) and
 [federation](../spec/federation.md).
+The surface's API document,
+[`subject.json`](../../items/server/openapi/subject.json), has every `/v1`
+request and response schema; the OAuth 2.0 and OpenID Connect endpoints
+there answer errors in the OAuth form (see [errors](errors.md#oauth-20-errors)).
 
 ### Login and sessions
 

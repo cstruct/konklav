@@ -13,6 +13,7 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - A guide to a first relying system, [`docs/guides/first-integration.md`](docs/guides/first-integration.md), carrying on from the quickstart.
 - A deployment to start from, [`examples/deployment`](examples/deployment/README.md): the image and PostgreSQL in Docker Compose, with fresh secrets.
 - An API document for the relying surface, `items/server/openapi/relying.json`, like the control plane's: every relying endpoint with its request and response schemas, for generating clients. Its transport types (`CheckRequest`, `CheckResponse`, `ErasedSubjectPage`, `EventPage` and their parts) are now in `konklav-api`.
+- An API document for the subject-facing surface, `items/server/openapi/subject.json`: every `/v1` endpoint with its request and response schemas, cookies and redirects included, and the deprecated `/v1/oauth2/login-requests/…` aliases marked deprecated.
 - `subject.changed` and `break_glass.used` are now listed among the feed's event kinds in the spec. Both were already emitted.
 
 ### Fixed

@@ -20,11 +20,13 @@ schema, so that API documents are generated from the types the server
 actually uses.
 
 r[item.api.document]
-The server MUST generate the control-plane and relying surfaces' API
-documents from their routes and `konklav-api`'s types, and the copies
-committed at `items/server/openapi/control-plane.json` and
-`items/server/openapi/relying.json` MUST match what the code generates. The
-documents are shipped in the repository, not served by any listener.
+The server MUST generate an API document for each surface from its handlers
+and their types: `konklav-api`'s for the control-plane and relying surfaces,
+the server's own for the subject-facing surface. The copies committed at
+`items/server/openapi/control-plane.json`, `relying.json` and `subject.json`
+MUST match what the code generates, and each document MUST name exactly the
+methods and paths its surface serves under `/v1`. The documents are shipped
+in the repository, not served by any listener.
 
 r[item.api.capabilities]
 Every operation in the control-plane API document MUST name the capability
@@ -33,6 +35,6 @@ list that guards the route. The batch operation, which any operator may
 send since each of its operations is guarded on its own, MUST NOT name one.
 
 r[item.api.responses]
-The server's tests MUST check the control-plane and relying responses they
-receive against the committed API documents, failing on a body that doesn't match the
+The server's tests MUST check the responses they receive from every surface
+against the committed API documents, failing on a body that doesn't match the
 operation's schema for its status or on a status the document doesn't list.

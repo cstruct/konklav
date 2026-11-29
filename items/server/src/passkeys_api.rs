@@ -116,7 +116,7 @@ enum Options {
 
 /// A passkey as its subject sees it.
 #[derive(Serialize, utoipa::ToSchema)]
-#[schema(as = Passkey)]
+#[schema(as = OwnPasskey)]
 struct PasskeyView {
     id: CredentialId,
     /// The name the subject gave it.

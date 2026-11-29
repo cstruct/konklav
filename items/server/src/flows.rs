@@ -278,7 +278,7 @@ async fn redeem_code(
 
 /// An MFA factor as its subject sees it.
 #[derive(Serialize, utoipa::ToSchema)]
-#[schema(as = MfaFactor)]
+#[schema(as = OwnMfaFactor)]
 struct FactorView {
     id: uuid::Uuid,
     kind: FactorKindView,
@@ -291,7 +291,7 @@ struct FactorView {
 /// The kind of an MFA factor.
 #[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[schema(as = MfaFactorKind)]
+#[schema(as = OwnMfaFactorKind)]
 enum FactorKindView {
     Totp,
     EmailCode,

@@ -46,6 +46,757 @@
         ]
       }
     },
+    "/v1/credentials/oidc/{provider}/link": {
+      "post": {
+        "tags": [
+          "federation"
+        ],
+        "summary": "Links an identity provider's account.",
+        "description": "For a signed-in subject adding an account at an identity provider as a\nfederated credential. Starts the provider's authorization code flow\n(OpenID Connect Core 3.1, RFC 7636) bound to the browser by a cookie;\nthe browser then navigates to `authorization_url`, and the callback\nlinks the account. For browser clients: the request must come from an\nallowed `Origin` and carry `X-Konklav-Client`.",
+        "operationId": "federation_link",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The identity provider's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationLinkStarted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/impersonate": {
+      "post": {
+        "tags": [
+          "impersonation"
+        ],
+        "summary": "Impersonates a person.",
+        "description": "Starts a time-bounded session as another active person, for a caller\nwith the impersonation capability. Its tokens carry the caller in `act`,\nit keeps the caller's session flags, and it ends with the caller's\nsession. It gets no refresh token.",
+        "operationId": "impersonate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImpersonationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/invites/preview": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Previews an invite.",
+        "description": "What an invite is for, shown to whoever holds its token before signing\nin, so a login application can say who invites them to what. Invites\nthat can't be redeemed fail as redeeming them would, so a revoked invite\nlooks expired, or unknown. Public; rate limited and paced.",
+        "operationId": "preview_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/invites/redeem": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Redeems an invite.",
+        "description": "An emailed invite links a password credential for the invited address\nto a new subject, or proves the existing one. A link-only invite is\nredeemed by whoever holds it: a signed-in subject (with an access\ntoken, sending only the token), the owner of an existing password\naccount, or, if the invite lets them, a newcomer signing up. Either way\nthe invited membership is activated. Without an access token it signs in\nand answers a session, as password login does; only an account that\nrequires MFA gets its partial session without redeeming anything, and\nredeems signed in after MFA. Rate limited and paced.",
+        "operationId": "redeem_invite",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, a session; a browser client gets the refresh token as a cookie. Redeemed signed in, the redemption.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteRedemption"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/login-requests/native/authorize": {
+      "get": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Starts a native login hand-off.",
+        "description": "An app on the subject's computer opens this in the browser. Konklav\nkeeps the request, binds it to the browser with a cookie, and redirects\nto the login URL with `login_request`. Every error is a page in the\nbrowser: nothing goes to the redirect URI before the subject agreed.",
+        "operationId": "native_authorize",
+        "parameters": [
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "description": "The app's loopback redirect URI, `http://127.0.0.1:<port>/callback`\nor `http://[::1]:<port>/callback`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "description": "The PKCE code challenge.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "description": "`S256`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dpop_jkt",
+            "in": "query",
+            "description": "The thumbprint of the DPoP key the app will exchange the code with.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Up to 512 characters, returned with the code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "app",
+            "in": "query",
+            "description": "The app's name, one the server is configured with.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the login URL, with the request's id as `login_request`; sets the cookie binding the request to the browser",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An invalid request, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The hand-off is off, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An error, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-requests/native/resume": {
+      "get": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Resumes a native login hand-off.",
+        "description": "Where the login application sends the browser after answering a native\nrequest. Checks the browser is the one that started the request and\nreceived the answer, and redirects to the app's loopback URI with a\nsingle-use `code`, `state` and `iss`, or with the refusal's `error`.\nEvery other error is a page in the browser.",
+        "operationId": "native_resume",
+        "parameters": [
+          {
+            "name": "login_request",
+            "in": "query",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "acceptance",
+            "in": "query",
+            "description": "The secret from accepting or refusing the request",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the app's redirect URI with a code, or with the refusal's error; clears the request's cookie",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Another browser's request, or one not answered yet, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An unknown request, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An error, as a page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-requests/native/token": {
+      "post": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Exchanges a native login hand-off's code.",
+        "description": "The app sends the code, its PKCE verifier and the redirect URI, with a\nDPoP proof for this URL made with the key the hand-off named, for a new\nsession of its own, bound to that key. A code presented again revokes\nthe session it started. Paced.",
+        "operationId": "native_token",
+        "parameters": [
+          {
+            "name": "DPoP",
+            "in": "header",
+            "description": "A DPoP proof made with the key the hand-off named",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeTokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-requests/{id}": {
+      "get": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Describes a login request.",
+        "description": "Says which kind of login request it is, `native` or `oidc`, and what the\nlogin application needs to know to answer it.",
+        "operationId": "get_login_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-requests/{id}/accept": {
+      "post": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Accepts a login request.",
+        "description": "Accepts the request with the login application's session, after the\nlogin application has asked the subject to confirm. A browser request:\nit must come from an allowed origin. Answers where to send the browser\nnext, which hands the sign-in on to the client or app.",
+        "operationId": "accept_login_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required: a browser request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnsweredLoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/login-requests/{id}/reject": {
+      "post": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Refuses a login request.",
+        "description": "The login application refuses the request, as it must for an OIDC\nrequest with `prompt=none` when nobody is signed in. Like accepting, it\nanswers where to send the browser, which then carries the error to the\nclient or app. A browser request: it must come from an allowed origin.",
+        "operationId": "reject_login_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required: a browser request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequestRefusal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnsweredLoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/email-link/complete": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Signs in with a login link.",
+        "description": "Redeems the link's token and starts a session. The request that redeems\nthe link says which client the session is for and which flags it\ncarries, not the one that asked for the link, because the link may be\nopened in another browser or app. Restrictive flags only narrow a\nsession, so letting the redeeming client choose them gives it nothing\nan unflagged login wouldn't; flags a session must always carry belong on\nthe credential.",
+        "operationId": "complete_email_link_login",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; a browser client gets the refresh token as a cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/email-link/start": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Sends a login link.",
+        "description": "Sends a link to the address if it is an email-link credential's login\nidentifier. Always accepted, so the response reveals nothing about which\naddresses exist.",
+        "operationId": "start_email_link_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLinkStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/login/methods": {
       "get": {
         "tags": [
@@ -60,6 +811,329 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LoginMethods"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/mfa": {
+      "post": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Completes MFA.",
+        "description": "Proves one factor in a partial session. Once the credential's required\nnumber of factors is proven, the session becomes an identity session\nand gets its refresh token: in the body for a native client, as a\ncookie for a browser. Until then the new token is still `partial`.",
+        "operationId": "complete_mfa",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required for a browser client's session",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/login/oidc/partial": {
+      "post": {
+        "tags": [
+          "federation"
+        ],
+        "summary": "Takes a federated sign-in's partial access token.",
+        "description": "Hands the page the partial access token a federated sign-in left in the\n`konklav_partial` cookie, once, so it can complete MFA with\n`POST /v1/login/mfa` as after a password login. For browser clients:\nthe request must come from an allowed `Origin` and carry\n`X-Konklav-Client`.",
+        "operationId": "federation_take_partial",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partial session's access token; the cookie is cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedToken"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/oidc/{provider}/callback": {
+      "get": {
+        "tags": [
+          "federation"
+        ],
+        "summary": "Completes a sign-in through an identity provider.",
+        "description": "The redirect URI the identity provider sends the browser back to (RFC\n6749 4.1.2). Konklav checks `state` against the browser's cookie,\nexchanges the code with PKCE, validates the ID token (OpenID Connect\nCore 3.1.3.7), adds the provider's userinfo claims and then starts a\nbrowser session or links the account. It redirects to the return URL\nwith `signed_in=true` (the refresh token in its cookie),\n`signed_in=mfa_required` (see `POST /v1/login/oidc/partial`),\n`linked=true`, or `error`: `provider_error`, `invalid_id_token`,\n`requirements_not_met`, `account_not_linked` or\n`account_linked_elsewhere`.",
+        "operationId": "federation_callback",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The identity provider's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The `state` Konklav sent, which must match the browser's cookie.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The authorization code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "The provider's error, if it refused.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the return URL",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The return URL with `signed_in`, `linked` or `error`"
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/oidc/{provider}/start": {
+      "get": {
+        "tags": [
+          "federation"
+        ],
+        "summary": "Signs in through an identity provider.",
+        "description": "Starts an OpenID Connect authorization code flow (OpenID Connect Core\n3.1) with PKCE (RFC 7636) at the identity provider, or an OAuth 2.0 one\n(RFC 6749 4.1) for providers without OpenID Connect: keeps `state`,\n`nonce` and the PKCE verifier, binds them to the browser with a cookie,\nand sends the browser to the provider. A browser navigates here; the\nsession it starts is a browser session.",
+        "operationId": "federation_start",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "The identity provider's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Where to send the browser afterwards: one of the provider's return\nURLs, the first if absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dpop_jkt",
+            "in": "query",
+            "description": "The thumbprint of the DPoP key to bind the session to: a navigation\ncan't carry a proof.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the identity provider",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The provider's authorization URL"
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/passkey": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Signs in with a passkey.",
+        "description": "Finishes a login started at `POST /v1/login/passkey/options` with a\ndiscoverable passkey; no login identifier is needed. Rate limited and\nrefused alike whatever is wrong.",
+        "operationId": "login_passkey",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; a browser client gets the refresh token as a cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/passkey/options": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Starts a passkey login.",
+        "description": "Returns the options for `navigator.credentials.get()`; finish with\n`POST /v1/login/passkey`. Anyone may start a login, and each start\nstores a ceremony, so starts are limited per client address. The\nceremony records the address, keyed as login attempts key it, as its\nrecipient, which is what the limit counts.",
+        "operationId": "start_passkey_login",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
                 }
               }
             }
@@ -116,6 +1190,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/phone/complete": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Signs in with a login code.",
+        "description": "Redeems the code sent to the number and starts a session. A guess at a\ncode is a login attempt, counted against the phone number and the client\naddress like a guess at a password, whether or not the number has a code\noutstanding.",
+        "operationId": "complete_phone_login",
+        "parameters": [
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required from browser clients",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; a browser client gets the refresh token as a cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login/phone/start": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Sends a login code.",
+        "description": "Sends a code by SMS if the number is a phone-code credential's login\nidentifier. Always accepted, so the response reveals nothing about which\nnumbers exist.",
+        "operationId": "start_phone_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeAccepted"
                 }
               }
             }
@@ -198,6 +1369,1532 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa": {
+      "get": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Lists MFA factors.",
+        "description": "The caller's subject's factors. A partial session sees only the active\nones, to pick one for completing login.",
+        "operationId": "list_mfa_factors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OwnMfaFactor"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa/email": {
+      "post": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Enrolls an email-code factor.",
+        "description": "Registers an inactive email-code factor and sends a code to activate it\nwith at `POST /v1/mfa/{id}/activate`. Needs a recent, non-impersonated\nsession.",
+        "operationId": "enroll_email_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailFactorEnrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnMfaFactor"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa/totp": {
+      "post": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Enrolls a TOTP factor.",
+        "description": "Registers an inactive TOTP factor, its seed bound to it; activate it\nwith a code at `POST /v1/mfa/{id}/activate`. Needs a recent,\nnon-impersonated session.",
+        "operationId": "enroll_totp_factor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa/{id}": {
+      "delete": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Removes an MFA factor.",
+        "description": "Needs a recent, non-impersonated session.",
+        "operationId": "remove_mfa_factor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaFactorRemoved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa/{id}/activate": {
+      "post": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Activates an MFA factor.",
+        "description": "Proves a code from a newly enrolled factor, which then completes MFA and\nstep-up. Needs a recent, non-impersonated session.",
+        "operationId": "activate_mfa_factor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The factor",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaFactorActivation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnMfaFactor"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mfa/{id}/send": {
+      "post": {
+        "tags": [
+          "mfa"
+        ],
+        "summary": "Sends an MFA code.",
+        "description": "Sends a code for an email factor, during login (partial session) or\nstep-up. The relying system delivers it.",
+        "operationId": "send_mfa_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The email factor",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/oauth2/authorize": {
+      "get": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Starts an authorization request.",
+        "description": "The authorization endpoint of the authorization code flow (RFC 6749\n4.1, OpenID Connect Core 3.1.2) with PKCE (RFC 7636) and optional DPoP\ncode binding (RFC 9449 10). A valid request is kept as a login request\nbound to the browser by a cookie, and the browser is sent to the login\napplication with `login_request=<id>`. Errors in an otherwise valid\nrequest go back to the client's redirect URI with `error`, `iss` and\n`state` (RFC 6749 4.1.2.1); without a known client and redirect URI, the\nbrowser gets an error page.",
+        "operationId": "oauth2_authorize",
+        "parameters": [
+          {
+            "name": "response_type",
+            "in": "query",
+            "description": "Must be `code`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "A registered, active client.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "description": "One of the client's registered redirect URIs.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Space-separated scopes from those the client may ask for.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Returned to the client unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nonce",
+            "in": "query",
+            "description": "Put in the ID token.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "description": "The PKCE challenge (RFC 7636); required unless the client is\nregistered without PKCE.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "description": "Must be `S256` with a challenge.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "max_age",
+            "in": "query",
+            "description": "The longest time in seconds since the subject last signed in.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "acr_values",
+            "in": "query",
+            "description": "Requested authentication context classes, space-separated.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "prompt",
+            "in": "query",
+            "description": "Space-separated prompts; `none` only alone.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "login_hint",
+            "in": "query",
+            "description": "Passed to the login application.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "in": "query",
+            "description": "Not supported: answered with `request_not_supported`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_uri",
+            "in": "query",
+            "description": "Not supported: answered with `request_uri_not_supported`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "claims",
+            "in": "query",
+            "description": "Single claims asked for, as JSON (OpenID Connect Core 5.5).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dpop_jkt",
+            "in": "query",
+            "description": "The thumbprint of the DPoP key the code is bound to (RFC 9449 10).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the login application, or with an error to the client's redirect URI",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The login application's URL with `login_request`, or the redirect URI with `error`"
+              }
+            }
+          },
+          "400": {
+            "description": "An error page: unknown client or unregistered redirect URI",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An error page: this instance isn't an OpenID provider",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An error page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Starts an authorization request sent as a form.",
+        "description": "The same request as `GET /v1/oauth2/authorize`, posted as a form\n(OpenID Connect Core 3.1.2.1).",
+        "operationId": "oauth2_authorize_form",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthAuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "To the login application, or with an error to the client's redirect URI",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The login application's URL with `login_request`, or the redirect URI with `error`"
+              }
+            }
+          },
+          "400": {
+            "description": "An error page: unknown client or unregistered redirect URI",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An error page: this instance isn't an OpenID provider",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An error page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/authorize/resume": {
+      "get": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Resumes an answered authorization request.",
+        "description": "Where the login application sends the browser after accepting or\nrejecting a login request. Konklav checks the browser is the one that\nstarted it (its cookie and the acceptance secret) and redirects to the\nclient's redirect URI with a single-use code (RFC 6749 4.1.2), or with\nthe login application's error (RFC 6749 4.1.2.1), and `iss` (RFC 9207).",
+        "operationId": "oauth2_authorize_resume",
+        "parameters": [
+          {
+            "name": "login_request",
+            "in": "query",
+            "description": "The login request's id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "acceptance",
+            "in": "query",
+            "description": "The secret in the `redirect_to` URL the login request was answered\nwith.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the client's redirect URI",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The redirect URI with `code` or `error`, `iss` and `state`"
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/login-requests/{id}": {
+      "get": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Describes a login request.",
+        "description": "Says which kind of login request it is, `native` or `oidc`, and what the\nlogin application needs to know to answer it.",
+        "operationId": "get_login_request_deprecated_alias",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/v1/oauth2/login-requests/{id}/accept": {
+      "post": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Accepts a login request.",
+        "description": "Accepts the request with the login application's session, after the\nlogin application has asked the subject to confirm. A browser request:\nit must come from an allowed origin. Answers where to send the browser\nnext, which hands the sign-in on to the client or app.",
+        "operationId": "accept_login_request_deprecated_alias",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required: a browser request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnsweredLoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true,
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/oauth2/login-requests/{id}/reject": {
+      "post": {
+        "tags": [
+          "login-requests"
+        ],
+        "summary": "Refuses a login request.",
+        "description": "The login application refuses the request, as it must for an OIDC\nrequest with `prompt=none` when nobody is signed in. Like accepting, it\nanswers where to send the browser, which then carries the error to the\nclient or app. A browser request: it must come from an allowed origin.",
+        "operationId": "reject_login_request_deprecated_alias",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The login request's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Konklav-Client",
+            "in": "header",
+            "description": "Required: a browser request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequestRefusal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnsweredLoginRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/v1/oauth2/logout": {
+      "get": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Signs out of a client.",
+        "description": "RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): with a\nvalid `id_token_hint`, ends the sign-in the client's session came from,\nand with it every client session started from it. Then redirects to a\nregistered `post_logout_redirect_uri`, if one was given, or else\nanswers whether it signed out.",
+        "operationId": "oauth2_logout",
+        "parameters": [
+          {
+            "name": "id_token_hint",
+            "in": "query",
+            "description": "An ID token Konklav issued to the client.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "post_logout_redirect_uri",
+            "in": "query",
+            "description": "Where to send the browser afterwards; one of the client's\nregistered ones.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Returned with the redirect unchanged.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "The client, when there is no `id_token_hint`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No `post_logout_redirect_uri` was given",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcLogoutResult"
+                }
+              }
+            }
+          },
+          "303": {
+            "description": "To the `post_logout_redirect_uri`",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The `post_logout_redirect_uri`, with `state`"
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/peer/events": {
+      "post": {
+        "tags": [
+          "peering"
+        ],
+        "summary": "Reads a peer client's change feed.",
+        "description": "The client's view of the change feed: `subject.changed` and\n`entitlements.changed` events, 500 feed events at a time. Only subjects\nthat have had a session for the client appear, so a client learns\nnothing about anyone else. Only confidential clients, authenticated as\nat the token endpoint (RFC 6749 2.3). Errors are OAuth errors (RFC 6749\n5.2).",
+        "operationId": "peer_events",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerEvents"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_client`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/peer/subjects": {
+      "post": {
+        "tags": [
+          "peering"
+        ],
+        "summary": "Looks up a subject as a peer client.",
+        "description": "Whether a subject is still active, and the claims the client would\nreceive for it with all its scopes. Only for subjects that have had a\nsession for the client, and only for confidential clients,\nauthenticated as at the token endpoint (RFC 6749 2.3). Errors are OAuth\nerrors (RFC 6749 5.2).",
+        "operationId": "peer_subject",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerSubject"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_client`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`unknown_subject`: no such subject has signed in to this client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerSubjectNotFound"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/revoke": {
+      "post": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Revokes a token.",
+        "description": "Token revocation (RFC 7009): revokes the session behind a refresh or\naccess token the client was issued. The client authenticates as at the\ntoken endpoint. Answers 200 for tokens it doesn't know, as the RFC asks.",
+        "operationId": "oauth2_revoke",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Revoked, or not a token the client was issued"
+          },
+          "401": {
+            "description": "`invalid_client`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/token": {
+      "post": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Issues tokens.",
+        "description": "The token endpoint (RFC 6749 3.2) for the `authorization_code` grant\nwith PKCE (RFC 7636), `refresh_token`, `client_credentials` for a client\nbound to a service principal, and the JWT bearer grant (RFC 7523 2.1)\nfor workloads. Clients authenticate with `client_secret_basic`,\n`client_secret_post` or `private_key_jwt` (RFC 7523 2.2); public clients\nsend only `client_id`. A `DPoP` proof (RFC 9449) binds the tokens to its\nkey, and some clients must send one. Errors are OAuth errors (RFC 6749\n5.2); an `invalid_client` after HTTP basic credentials carries a basic\nchallenge.",
+        "operationId": "oauth2_token",
+        "parameters": [
+          {
+            "name": "DPoP",
+            "in": "header",
+            "description": "A DPoP proof (RFC 9449)",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens; not cached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthTokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_grant`, `unauthorized_client`, `unsupported_grant_type` or `invalid_dpop_proof`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_client`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth2/userinfo": {
+      "get": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Reads the signed-in subject's claims.",
+        "description": "The userinfo endpoint (OpenID Connect Core 5.3), for an access token\nissued to a client: `Bearer` (RFC 6750), or `DPoP` with a proof for a\nDPoP-bound token (RFC 9449 7). A 401 carries a `WWW-Authenticate`\nchallenge offering both schemes.",
+        "operationId": "oauth2_userinfo",
+        "parameters": [
+          {
+            "name": "DPoP",
+            "in": "header",
+            "description": "A DPoP proof, with a DPoP-bound access token",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcUserinfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "oauth2"
+        ],
+        "summary": "Reads the signed-in subject's claims, by POST.",
+        "description": "As `GET /v1/oauth2/userinfo` (OpenID Connect Core 5.3.1), with the\naccess token in the `Authorization` header or as `access_token` in the\nform body (RFC 6750 2.2).",
+        "operationId": "oauth2_userinfo_form",
+        "parameters": [
+          {
+            "name": "DPoP",
+            "in": "header",
+            "description": "A DPoP proof, with a DPoP-bound access token",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OidcUserinfoRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcUserinfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {}
+        ]
+      }
+    },
+    "/v1/passkeys": {
+      "get": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Lists passkeys.",
+        "description": "The caller's active passkeys.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OwnPasskey"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/passkeys/registration": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Registers a passkey.",
+        "description": "Finishes a registration started at\n`POST /v1/passkeys/registration/options`. The passkey carries the\nrestrictive flags of the session that registered it.",
+        "operationId": "register_passkey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnPasskey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/passkeys/registration/options": {
+      "post": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Starts registering a passkey.",
+        "description": "Returns the options for `navigator.credentials.create()`; finish with\n`POST /v1/passkeys/registration`. Needs a recent, non-impersonated\nsession of a person.",
+        "operationId": "start_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegistrationStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "passkeys"
+        ],
+        "summary": "Removes a passkey.",
+        "description": "Revokes one of the caller's passkeys and ends the other sessions started\nwith it. Needs a recent, non-impersonated session.",
+        "operationId": "remove_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The passkey",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CredentialId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyRemoved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/password-reset/complete": {
+      "post": {
+        "tags": [
+          "passwords"
+        ],
+        "summary": "Resets a password.",
+        "description": "Sets a new password and ends every session of the subject. The token is\nchecked before the password is hashed, so only someone holding a usable\ntoken can take a hashing slot, and again when it is consumed with the\nchange.",
+        "operationId": "complete_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetCompletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordChanged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/password-reset/start": {
+      "post": {
+        "tags": [
+          "passwords"
+        ],
+        "summary": "Sends a password reset link.",
+        "description": "Sends a reset link by email if the identifier is a password credential's.\nAlways accepted, so the response reveals nothing about which identifiers\nexist.",
+        "operationId": "start_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeAccepted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/password/change": {
+      "post": {
+        "tags": [
+          "passwords"
+        ],
+        "summary": "Changes the password.",
+        "description": "Replaces the caller's password credential, keeping the caller's session\nand ending the subject's others. A wrong current password counts toward\nthe login rate limit. Not for impersonated sessions.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordChanged"
                 }
               }
             }
@@ -376,10 +3073,838 @@
           }
         ]
       }
+    },
+    "/v1/step-up": {
+      "post": {
+        "tags": [
+          "step-up"
+        ],
+        "summary": "Steps up.",
+        "description": "Proves a factor, the password or a passkey again within the current\nsession, refreshing its authentication time, and returns a new access\ntoken. A password guess counts toward the login rate limit.",
+        "operationId": "step_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/step-up/passkey/options": {
+      "post": {
+        "tags": [
+          "step-up"
+        ],
+        "summary": "Starts a passkey step-up.",
+        "description": "Starts a step-up with one of the session's subject's passkeys; finish it\nwith `POST /v1/step-up`.",
+        "operationId": "start_passkey_step_up",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyCeremony"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/access-request": {
+      "get": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Gets the caller's access request.",
+        "description": "The caller's latest request for the tenant, in whatever state. A tenant\nthat takes no requests is refused alike, whether it exists or not.",
+        "operationId": "get_own_access_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Asks for access to a tenant.",
+        "description": "Asks for a membership in a tenant that takes requests. After a denial,\nthe caller may ask again only once `access_requests.retry_after_denial_hours`\nhave passed.",
+        "operationId": "ask_for_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request already pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A new request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Withdraws the caller's access request.",
+        "description": "Withdraws the caller's pending request for the tenant.",
+        "operationId": "withdraw_access_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/access-requests": {
+      "get": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Lists a tenant's access requests.",
+        "description": "The tenant's requests, newest first, optionally in one state. For a\nmember holding `konklav:tenant:admit` there.",
+        "operationId": "list_tenant_access_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only requests in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AccessRequestState"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only requests older than this one, the previous page's `next`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, 1 to 500; 50 by default.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/access-requests/{request}/approve": {
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Approves an access request to a tenant.",
+        "description": "As on the control plane, for a member holding `konklav:tenant:admit`\nthere, who may give only roles they hold there that name no `konklav:`\naction, and may not approve their own request. Approving an approved\nrequest again answers 200 with it and changes nothing.",
+        "operationId": "approve_tenant_access_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "in": "path",
+            "description": "The access request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written_AccessRequest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Denied or withdrawn already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/access-requests/{request}/deny": {
+      "post": {
+        "tags": [
+          "access-requests"
+        ],
+        "summary": "Denies an access request to a tenant.",
+        "description": "As on the control plane, for a member holding `konklav:tenant:admit`\nthere, who may not deny their own request. Denying a denied request\nagain answers 200 with it.",
+        "operationId": "deny_tenant_access_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request",
+            "in": "path",
+            "description": "The access request's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written_AccessRequest"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Approved or withdrawn already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/invites": {
+      "get": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Lists a tenant's invites.",
+        "description": "The tenant's link-only invites, newest first; never an emailed\ninvite's address. For a member holding `konklav:tenant:invite` there.",
+        "operationId": "list_tenant_invites",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Invites someone into a tenant.",
+        "description": "A link-only invite into the tenant, as the control plane's\n`POST /v1/invites` makes one, its token shown once, and its inviter the\ncalling member, who needs `konklav:tenant:invite` there and may give\nonly roles they hold there. Idempotent on a caller-chosen `id`, as on\nthe control plane.",
+        "operationId": "create_tenant_invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTenantInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already existed with the same content; a pending invite's new token is in `token`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written_CreatedInvite"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created; the token is in `token`, shown only once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written_CreatedInvite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/invites/roles": {
+      "get": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Lists the roles a member's invites may give.",
+        "description": "The keys of the roles the calling member's invites may give in the\ntenant: those their membership holds tenant-wide that name no\n`konklav:` action. For a member holding `konklav:tenant:invite` there.",
+        "operationId": "list_invitable_roles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitableRoles"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/tenants/{id}/invites/{invite}/revoke": {
+      "post": {
+        "tags": [
+          "invites"
+        ],
+        "summary": "Revokes a tenant's invite.",
+        "description": "Revokes one of the tenant's link-only invites; any other is not found.\nFor a member holding `konklav:tenant:invite` there.",
+        "operationId": "revoke_tenant_invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The tenant's id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invite",
+            "in": "path",
+            "description": "The invite's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccessRequest": {
+        "type": "object",
+        "description": "A signed-in subject's request for a membership in a tenant.",
+        "required": [
+          "id",
+          "subject_id",
+          "tenant_id",
+          "state",
+          "membership_id",
+          "created_at",
+          "decided_at",
+          "decided_by"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "Who approved, denied or withdrew it; null for the bootstrap token or\nerasure."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "membership_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MembershipId",
+                "description": "Once approved, the membership the approval created, or found when\nthe subject had become a member meanwhile."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/AccessRequestState"
+          },
+          "subject_id": {
+            "$ref": "#/components/schemas/SubjectId"
+          },
+          "tenant_id": {
+            "$ref": "#/components/schemas/TenantId"
+          }
+        }
+      },
+      "AccessRequestPage": {
+        "type": "object",
+        "required": [
+          "access_requests",
+          "next"
+        ],
+        "properties": {
+          "access_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRequest"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "AccessRequestState": {
+        "type": "string",
+        "description": "Where an access request stands.",
+        "enum": [
+          "pending",
+          "approved",
+          "denied",
+          "withdrawn"
+        ]
+      },
+      "AnsweredLoginRequest": {
+        "type": "object",
+        "description": "An answered login request.",
+        "required": [
+          "redirect_to"
+        ],
+        "properties": {
+          "redirect_to": {
+            "type": "string",
+            "description": "Where to send the browser next."
+          }
+        }
+      },
+      "ApproveAccessRequest": {
+        "type": "object",
+        "description": "Approves an access request: the subject becomes a member of the tenant.",
+        "properties": {
+          "facts": {
+            "type": "object",
+            "description": "Membership facts."
+          },
+          "membership": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MembershipId",
+                "description": "The id of the membership the approval creates, so that a relying\nsystem can name it; generated when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "description": "The membership's metadata, an object opaque to Konklav."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Role keys in the tenant to assign to the membership."
+          }
+        }
+      },
+      "ChallengeAccepted": {
+        "type": "object",
+        "description": "The request was taken; whatever it sends goes out of band."
+      },
       "ClientKindRequest": {
         "type": "string",
         "description": "Who receives the session: `browser` clients get the refresh token as an\n`HttpOnly` cookie and must send `Origin` and `X-Konklav-Client`;\n`native` clients get it in the body.",
@@ -388,10 +3913,137 @@
           "native"
         ]
       },
+      "CreateTenantInvite": {
+        "type": "object",
+        "description": "Invites whoever the link is shared with into the tenant in the path: a\nlink-only invite made on the subject-facing surface by a member holding\n`konklav:tenant:invite` there. Its roles are ones the member holds in the\ntenant, and none of them may name a `konklav:` action.",
+        "properties": {
+          "expires_in_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Clamped to between 1 hour and 30 days."
+          },
+          "facts": {
+            "type": "object",
+            "description": "Membership facts."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The invite's id, chosen by the caller so that repeating the request\nis safe; generated when absent."
+          },
+          "membership": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MembershipId",
+                "description": "The id of the membership redemption creates."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "description": "An object, opaque to Konklav, handed over on redemption."
+          },
+          "public_metadata": {
+            "type": "object",
+            "description": "An object, opaque to Konklav, of at most 1024 bytes, that the\ninvite's preview shows to whoever holds its token."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Role keys in the tenant to assign."
+          },
+          "sign_up": {
+            "type": "boolean",
+            "description": "Whether someone without an account may sign up when redeeming it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatedInvite": {
+        "type": "object",
+        "description": "A created invite. An emailed invite's token is never returned: it is\nonly delivered to the invited address, as a `delivery.requested` event.\nA link-only invite's token is shown here, once.",
+        "required": [
+          "invite_id",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invite_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A link-only invite's token, shown only once: Konklav keeps only its\nhash. Repeating the request shows a new one and stops accepting\nthis one, while the invite is pending. Absent for emailed invites."
+          }
+        }
+      },
+      "CredentialId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a credential. For secret keys it is also the login\nidentifier."
+      },
       "Cursor": {
         "type": "integer",
         "format": "int64",
         "description": "The position of an event in the change feed.\n\nCursors increase strictly with every event but may have gaps, so they are\nonly meaningful for ordering and resuming, never for counting."
+      },
+      "EmailFactorEnrollment": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Where the factor's codes are sent."
+          }
+        }
+      },
+      "EmailLinkLogin": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "The token from the link."
+              }
+            }
+          }
+        ]
+      },
+      "EmailLinkStart": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email-link credential's login identifier."
+          }
+        }
       },
       "ErrorBody": {
         "type": "object",
@@ -452,6 +4104,245 @@
             "$ref": "#/components/schemas/ErrorBody"
           }
         }
+      },
+      "FederationLinkRequest": {
+        "type": "object",
+        "properties": {
+          "return_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to send the browser afterwards: one of the provider's return\nURLs, the first if absent."
+          }
+        }
+      },
+      "FederationLinkStarted": {
+        "type": "object",
+        "required": [
+          "authorization_url"
+        ],
+        "properties": {
+          "authorization_url": {
+            "type": "string",
+            "description": "Where the browser goes next: the identity provider."
+          }
+        }
+      },
+      "ImpersonationRequest": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "$ref": "#/components/schemas/SubjectId",
+            "description": "The person to act as."
+          },
+          "tenant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optionally start directly in one of the target's tenants."
+          }
+        }
+      },
+      "InvitableRoles": {
+        "type": "object",
+        "description": "The roles a member's invite may give.",
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their keys, sorted."
+          }
+        }
+      },
+      "Invite": {
+        "type": "object",
+        "description": "An invite, without its token.",
+        "required": [
+          "id",
+          "email",
+          "tenant",
+          "roles",
+          "membership",
+          "state",
+          "expires_at",
+          "consumed_at",
+          "metadata",
+          "metadata_etag",
+          "public_metadata",
+          "invited_by"
+        ],
+        "properties": {
+          "consumed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was redeemed or revoked."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The invited address, normalized; `null` for a link-only invite."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "Who made it: a member of its tenant, or an operator; `null` for the\nbootstrap token, and for invites made before Konklav recorded it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "membership": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MembershipId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "description": "An object, opaque to Konklav."
+          },
+          "metadata_etag": {
+            "type": "string",
+            "description": "Changes whenever `metadata` does; send it as `If-Match` to patch\nthe metadata only if no one else has since."
+          },
+          "public_metadata": {
+            "type": "object",
+            "description": "What the invite's preview shows to whoever holds its token."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sign_up": {
+            "type": "boolean",
+            "description": "Whether someone without an account may sign up when redeeming it."
+          },
+          "state": {
+            "$ref": "#/components/schemas/InviteState"
+          },
+          "tenant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "InvitePage": {
+        "type": "object",
+        "required": [
+          "invites",
+          "next"
+        ],
+        "properties": {
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Invite"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "InvitePreview": {
+        "type": "object",
+        "description": "What `POST /v1/invites/preview` shows about an invite to whoever holds\nits token, before signing in.",
+        "required": [
+          "state",
+          "expires_at",
+          "link_only",
+          "public_metadata"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "link_only": {
+            "type": "boolean",
+            "description": "Whether the invite has no address, so anyone holding the link may\nredeem it, signed in."
+          },
+          "public_metadata": {
+            "type": "object"
+          },
+          "sign_up": {
+            "type": "boolean",
+            "description": "Whether someone without an account may sign up when redeeming it\n(`sign_up` on the redemption)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PreviewState"
+          }
+        }
+      },
+      "InvitePreviewRequest": {
+        "type": "object",
+        "description": "An invite to preview.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The invite's token."
+          }
+        }
+      },
+      "InviteRedemption": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TokenResponse"
+          },
+          {
+            "$ref": "#/components/schemas/RedeemedInvite"
+          }
+        ]
+      },
+      "InviteState": {
+        "type": "string",
+        "description": "Where an invite stands.",
+        "enum": [
+          "pending",
+          "redeemed",
+          "revoked",
+          "expired"
+        ]
       },
       "IssuedToken": {
         "type": "object",
@@ -531,6 +4422,530 @@
           }
         }
       },
+      "LoginRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NativeLoginRequest"
+          },
+          {
+            "$ref": "#/components/schemas/OidcLoginRequest"
+          }
+        ],
+        "description": "What a login request is, by its kind."
+      },
+      "LoginRequestRefusal": {
+        "type": "object",
+        "description": "Why a login application refuses a login request.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "`login_required`, `interaction_required`, `consent_required`,\n`account_selection_required` or `access_denied`."
+          }
+        }
+      },
+      "MembershipId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a membership of one subject in one tenant."
+      },
+      "MfaFactorActivation": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A code from the factor."
+          }
+        }
+      },
+      "MfaFactorRemoved": {
+        "type": "object",
+        "description": "Whether a factor was removed.",
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "boolean",
+            "description": "False when the subject had no such factor, or it was already\nremoved."
+          }
+        }
+      },
+      "MfaLogin": {
+        "type": "object",
+        "required": [
+          "factor_id",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "A code from that factor."
+          },
+          "factor_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the subject's active factors."
+          }
+        }
+      },
+      "NativeLoginRequest": {
+        "type": "object",
+        "description": "A native login request: an app on the subject's computer started it.",
+        "required": [
+          "kind",
+          "app"
+        ],
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name, which the login application shows when it asks the\nsubject to confirm."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`native`: an app on the subject's computer started the request.",
+            "pattern": "^native$"
+          }
+        }
+      },
+      "NativeTokenRequest": {
+        "type": "object",
+        "description": "A native login hand-off's code exchange.",
+        "required": [
+          "code",
+          "code_verifier",
+          "redirect_uri"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code from the redirect."
+          },
+          "code_verifier": {
+            "type": "string",
+            "description": "The PKCE code verifier."
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "The redirect URI the hand-off started with."
+          }
+        }
+      },
+      "NativeTokenResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/IssuedToken"
+          },
+          {
+            "type": "object",
+            "required": [
+              "refresh_token",
+              "cursor"
+            ],
+            "properties": {
+              "cursor": {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              "refresh_token": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "The app's new session: its access token and refresh token."
+      },
+      "OAuthAuthorizeRequest": {
+        "type": "object",
+        "description": "An authorization request (RFC 6749 4.1.1, OpenID Connect Core 3.1.2.1).",
+        "properties": {
+          "acr_values": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Requested authentication context classes, space-separated."
+          },
+          "claims": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Single claims asked for, as JSON (OpenID Connect Core 5.5)."
+          },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A registered, active client."
+          },
+          "code_challenge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The PKCE challenge (RFC 7636); required unless the client is\nregistered without PKCE."
+          },
+          "code_challenge_method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Must be `S256` with a challenge."
+          },
+          "dpop_jkt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbprint of the DPoP key the code is bound to (RFC 9449 10)."
+          },
+          "login_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed to the login application."
+          },
+          "max_age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The longest time in seconds since the subject last signed in."
+          },
+          "nonce": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Put in the ID token."
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Space-separated prompts; `none` only alone."
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the client's registered redirect URIs."
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Not supported: answered with `request_not_supported`."
+          },
+          "request_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Not supported: answered with `request_uri_not_supported`."
+          },
+          "response_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Must be `code`."
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Space-separated scopes from those the client may ask for."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Returned to the client unchanged."
+          }
+        }
+      },
+      "OAuthError": {
+        "type": "object",
+        "description": "An OAuth 2.0 error (RFC 6749 5.2), as the token, revocation and peer\nendpoints answer it instead of Konklav's error envelope.",
+        "required": [
+          "error",
+          "error_description"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "The error code, such as `invalid_grant`, `invalid_client`,\n`unauthorized_client`, `unsupported_grant_type` or\n`invalid_dpop_proof`."
+          },
+          "error_description": {
+            "type": "string",
+            "description": "What went wrong, for the developer."
+          }
+        }
+      },
+      "OAuthTokenRequest": {
+        "type": "object",
+        "description": "A form posted to the token, revocation or peer endpoints: the client\nauthentication fields, and each endpoint's own.",
+        "properties": {
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `peer/events`: the cursor to read after; 0 if absent."
+          },
+          "assertion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the JWT bearer grant: the workload's token."
+          },
+          "client_assertion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A `private_key_jwt` client assertion (RFC 7523)."
+          },
+          "client_assertion_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, with\n`client_assertion`."
+          },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client, unless it authenticates with HTTP basic credentials or\nan assertion."
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A confidential client's secret (`client_secret_post`)."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the authorization code grant."
+          },
+          "code_verifier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the authorization code grant: the PKCE verifier."
+          },
+          "grant_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`authorization_code`, `refresh_token`, `client_credentials` or\n`urn:ietf:params:oauth:grant-type:jwt-bearer`."
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the authorization code grant: as in the authorization request."
+          },
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the refresh grant."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `peer/subjects`: the subject's id."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For revocation: the refresh or access token to revoke."
+          }
+        }
+      },
+      "OAuthTokens": {
+        "type": "object",
+        "description": "A token response (RFC 6749 5.1, OpenID Connect Core 3.1.3.3).",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The access token's lifetime in seconds."
+          },
+          "id_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the client credentials and JWT bearer grants."
+          },
+          "refresh_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for clients registered with refresh."
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The granted scopes, space-separated. Absent for the client\ncredentials and JWT bearer grants."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "`DPoP` for a DPoP-bound session's tokens, `Bearer` otherwise."
+          }
+        }
+      },
+      "OidcLoginRequest": {
+        "type": "object",
+        "description": "An OIDC login request: an OIDC client started it.",
+        "required": [
+          "kind",
+          "client_id",
+          "scopes"
+        ],
+        "properties": {
+          "acr_values": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The authentication context classes the request asks for."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The client that started the request."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`oidc`: an OIDC client started the request.",
+            "pattern": "^oidc$"
+          },
+          "login_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who the client expects to sign in."
+          },
+          "max_age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The longest time since the subject signed in, in seconds."
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's `prompt`, such as `none` (answer without asking the\nperson anything, or refuse with `login_required`) or `login` (ask\nthem to sign in again)."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The scopes granted to the client, of those it requested."
+          },
+          "tenant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TenantId",
+                "description": "The tenant a `tenant:` scope names; the session accepting the\nrequest must be in it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "OidcLogoutResult": {
+        "type": "object",
+        "description": "Whether a logout without a redirect ended a sign-in.",
+        "required": [
+          "signed_out"
+        ],
+        "properties": {
+          "signed_out": {
+            "type": "boolean",
+            "description": "False when `id_token_hint` was absent or named no current session."
+          }
+        }
+      },
+      "OidcUserinfo": {
+        "type": "object",
+        "description": "The claims userinfo answers with: `sub` and the claims of the access\ntoken's scopes and requested claims (OpenID Connect Core 5.3.2).",
+        "required": [
+          "sub"
+        ],
+        "properties": {
+          "sub": {
+            "$ref": "#/components/schemas/SubjectId"
+          }
+        },
+        "additionalProperties": {
+          "description": "The subject's claims."
+        }
+      },
+      "OidcUserinfoRequest": {
+        "type": "object",
+        "description": "A userinfo request's form body.",
+        "properties": {
+          "access_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The access token, when it isn't in the `Authorization` header."
+          }
+        }
+      },
       "OwnCapabilities": {
         "type": "object",
         "required": [
@@ -546,6 +4961,195 @@
           },
           "subject": {
             "$ref": "#/components/schemas/SubjectId"
+          }
+        }
+      },
+      "OwnMfaFactor": {
+        "type": "object",
+        "description": "An MFA factor as its subject sees it.",
+        "required": [
+          "id",
+          "kind",
+          "active",
+          "created_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Whether the factor has been activated; only active factors complete\nMFA or step-up."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwnMfaFactorKind"
+          }
+        }
+      },
+      "OwnMfaFactorKind": {
+        "type": "string",
+        "description": "The kind of an MFA factor.",
+        "enum": [
+          "totp",
+          "email_code"
+        ]
+      },
+      "OwnPasskey": {
+        "type": "object",
+        "description": "A passkey as its subject sees it.",
+        "required": [
+          "id",
+          "label",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/CredentialId"
+          },
+          "label": {
+            "type": "string",
+            "description": "The name the subject gave it."
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PasskeyCeremony": {
+        "type": "object",
+        "description": "The browser's options and the token naming the ceremony.",
+        "required": [
+          "ceremony",
+          "options"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "Sent back with the browser's response to finish the ceremony."
+          },
+          "options": {
+            "type": "object",
+            "description": "WebAuthn options for `navigator.credentials.create()` (registration)\nor `navigator.credentials.get()` (login and step-up)."
+          }
+        }
+      },
+      "PasskeyLogin": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "From `POST /v1/login/passkey/options`."
+          },
+          "client": {
+            "$ref": "#/components/schemas/ClientKindRequest"
+          },
+          "credential": {
+            "type": "object",
+            "description": "The browser's WebAuthn assertion (`PublicKeyCredential`)."
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Restrictive session flags the client asks for, from the catalog's\nrequestable ones."
+          }
+        }
+      },
+      "PasskeyRegistration": {
+        "type": "object",
+        "required": [
+          "ceremony",
+          "credential"
+        ],
+        "properties": {
+          "ceremony": {
+            "type": "string",
+            "description": "From `POST /v1/passkeys/registration/options`."
+          },
+          "credential": {
+            "type": "object",
+            "description": "The browser's WebAuthn attestation (`PublicKeyCredential`)."
+          }
+        }
+      },
+      "PasskeyRegistrationStart": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "A name for the passkey, 1 to 100 characters."
+          }
+        }
+      },
+      "PasskeyRemoved": {
+        "type": "object",
+        "description": "The event-feed position after a passkey is removed.",
+        "properties": {
+          "cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cursor",
+                "description": "The last session-end event, when other sessions were ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "properties": {
+          "current": {
+            "type": "string",
+            "description": "The current password."
+          },
+          "new": {
+            "type": "string",
+            "description": "The new password."
+          }
+        }
+      },
+      "PasswordChanged": {
+        "type": "object",
+        "description": "The event-feed position after a password change.",
+        "properties": {
+          "cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cursor",
+                "description": "The last event the change wrote, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -570,6 +5174,249 @@
             }
           }
         ]
+      },
+      "PasswordResetCompletion": {
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The new password."
+          },
+          "token": {
+            "type": "string",
+            "description": "The token from the reset link."
+          }
+        }
+      },
+      "PasswordResetStart": {
+        "type": "object",
+        "required": [
+          "identifier"
+        ],
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "The password credential's login identifier."
+          }
+        }
+      },
+      "PeerEvent": {
+        "type": "object",
+        "required": [
+          "cursor",
+          "kind"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The event's place in the change feed."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`subject.changed` or `entitlements.changed`."
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "The subject affected; absent when every subject may be."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PeerEvents": {
+        "type": "object",
+        "description": "A page of the client's view of the change feed.",
+        "required": [
+          "events",
+          "next"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeerEvent"
+            }
+          },
+          "next": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The cursor to send as `after` for the next page."
+          }
+        }
+      },
+      "PeerSubject": {
+        "type": "object",
+        "description": "A subject as a peer client sees it: `sub`, `active` and the claims the\nclient would receive for it with all its scopes.",
+        "required": [
+          "sub",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Whether the subject is active."
+          },
+          "sub": {
+            "$ref": "#/components/schemas/SubjectId"
+          }
+        },
+        "additionalProperties": {
+          "description": "The subject's claims."
+        }
+      },
+      "PeerSubjectNotFound": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/OAuthError"
+          },
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          }
+        ],
+        "description": "A peer subject lookup's 404: `unknown_subject`, or Konklav's error\nenvelope when this instance isn't an OpenID provider."
+      },
+      "PhoneCodeLogin": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "phone",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "The code from the SMS."
+              },
+              "phone": {
+                "type": "string",
+                "description": "The number the code was sent to."
+              }
+            }
+          }
+        ]
+      },
+      "PhoneCodeStart": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "The phone-code credential's login identifier."
+          }
+        }
+      },
+      "PreviewState": {
+        "type": "string",
+        "description": "Where an invite stands, as its preview shows it. Invites that can't be\nredeemed for any other reason fail to preview, as they fail to redeem.",
+        "enum": [
+          "pending",
+          "redeemed"
+        ]
+      },
+      "RedeemInvite": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SessionRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "identifier": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For a link-only invite redeemed without a session: the login\nidentifier of the existing password credential `password` proves,\nor, with `sign_up`, of the new one it becomes."
+              },
+              "password": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A new password for an emailed invite's address, or that address's\nexisting one; or, with `identifier`, a link-only invite redeemer's."
+              },
+              "sign_up": {
+                "type": "boolean",
+                "description": "Signs up: makes a new account of `identifier` and `password`, if the\ninvite lets a newcomer do so (`authn.invite.sign-up`)."
+              },
+              "token": {
+                "type": "string",
+                "description": "The invite's token."
+              }
+            }
+          }
+        ],
+        "description": "An invite's redemption. Signed in, it takes only the token."
+      },
+      "RedeemedInvite": {
+        "type": "object",
+        "description": "What a signed-in redemption answers: the membership it joined, if any,\nand the change-feed cursor of its last event.",
+        "required": [
+          "invite",
+          "subject"
+        ],
+        "properties": {
+          "cursor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invite": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The invite's id."
+          },
+          "membership": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MembershipId",
+                "description": "The membership joined, if the invite was to a tenant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectId",
+            "description": "The signed-in subject."
+          },
+          "tenant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TenantId",
+                "description": "The tenant joined, if the invite was to one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "RefreshRequest": {
         "type": "object",
@@ -647,10 +5494,57 @@
           }
         }
       },
+      "StepUpRequest": {
+        "type": "object",
+        "description": "What a step-up proves: `factor_id` and `code`, `password`, or\n`ceremony` and `passkey`.",
+        "properties": {
+          "ceremony": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From `POST /v1/step-up/passkey/options`, with `passkey`."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A code from `factor_id`."
+          },
+          "factor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the subject's active MFA factors, with `code`."
+          },
+          "passkey": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The browser's WebAuthn assertion (`PublicKeyCredential`)."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subject's password."
+          }
+        }
+      },
       "SubjectId": {
         "type": "string",
         "format": "uuid",
         "description": "Identifies a subject for its whole lifetime."
+      },
+      "TenantId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifies a tenant. Callers may supply their own UUID v7 values when\ncreating tenants."
       },
       "TokenKind": {
         "type": "string",
@@ -688,6 +5582,156 @@
           }
         ],
         "description": "A new access token, and for a native client its refresh token."
+      },
+      "TotpEnrollment": {
+        "type": "object",
+        "description": "A new, inactive TOTP factor and its seed.",
+        "required": [
+          "factor_id",
+          "secret",
+          "uri"
+        ],
+        "properties": {
+          "factor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Base32 seed, shown once."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The seed as an `otpauth://` URI, for authenticator apps."
+          }
+        }
+      },
+      "Written_AccessRequest": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A signed-in subject's request for a membership in a tenant.",
+            "required": [
+              "id",
+              "subject_id",
+              "tenant_id",
+              "state",
+              "membership_id",
+              "created_at",
+              "decided_at",
+              "decided_by"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "decided_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "decided_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SubjectId",
+                    "description": "Who approved, denied or withdrew it; null for the bootstrap token or\nerasure."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "membership_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MembershipId",
+                    "description": "Once approved, the membership the approval created, or found when\nthe subject had become a member meanwhile."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "$ref": "#/components/schemas/AccessRequestState"
+              },
+              "subject_id": {
+                "$ref": "#/components/schemas/SubjectId"
+              },
+              "tenant_id": {
+                "$ref": "#/components/schemas/TenantId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Cursor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A write's result and the cursor of the last event it produced, if any."
+      },
+      "Written_CreatedInvite": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A created invite. An emailed invite's token is never returned: it is\nonly delivered to the invited address, as a `delivery.requested` event.\nA link-only invite's token is shown here, once.",
+            "required": [
+              "invite_id",
+              "expires_at"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "invite_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "token": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A link-only invite's token, shown only once: Konklav keeps only its\nhash. Repeating the request shows a new one and stops accepting\nthis one, while the invite is pending. Absent for emailed invites."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Cursor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A write's result and the cursor of the last event it produced, if any."
       }
     },
     "securitySchemes": {

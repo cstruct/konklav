@@ -276,3 +276,66 @@ fn every_event_kind_is_in_the_spec_and_the_reference() {
     );
     fail_on(&problems, "The change-feed kinds");
 }
+
+/// The modules whose routers `Surface::Subject` merges, read from
+/// `surface.rs`.
+fn subject_modules() -> Vec<String> {
+    let surface = read("items/server/src/surface.rs");
+    let arm = &surface[surface
+        .find("Self::Subject => subject_api::routes")
+        .unwrap()..];
+    let arm = &arm[..arm.find("Self::Relying").unwrap()];
+    arm.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+        .filter_map(|token| token.split_once("::"))
+        .filter(|(_, function)| function.ends_with("routes"))
+        .map(|(module, _)| module.to_owned())
+        .collect()
+}
+
+#[test]
+fn the_subject_document_names_the_served_subject_routes() {
+    let mut served = BTreeSet::new();
+    let modules = subject_modules();
+    assert!(modules.len() > 5, "found only {modules:?}");
+    for module in &modules {
+        let full = read(format!("items/server/src/{module}.rs"));
+        let source = without_tests(&full);
+        for (at, _) in source.match_indices(".route(") {
+            let Some(route) = next_literal(source, at) else {
+                continue;
+            };
+            let handlers = parenthesized(source, at + ".route".len());
+            for verb in ["get", "post", "put", "patch", "delete"] {
+                let called = handlers.match_indices(&format!("{verb}(")).any(|(i, _)| {
+                    !handlers[..i]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+                });
+                if called {
+                    served.insert((verb.to_uppercase(), format!("/v1{route}")));
+                }
+            }
+        }
+    }
+    let api: serde_json::Value =
+        serde_json::from_str(&read("items/server/openapi/subject.json")).unwrap();
+    let mut documented = BTreeSet::new();
+    for (path, operations) in api["paths"].as_object().unwrap() {
+        for verb in operations.as_object().unwrap().keys() {
+            if ["get", "post", "put", "patch", "delete"].contains(&verb.as_str()) {
+                documented.insert((verb.to_uppercase(), path.clone()));
+            }
+        }
+    }
+    let mut problems: Vec<_> = served
+        .difference(&documented)
+        .map(|(verb, path)| format!("{verb} {path} is served but not in subject.json"))
+        .collect();
+    problems.extend(
+        documented
+            .difference(&served)
+            .map(|(verb, path)| format!("{verb} {path} is in subject.json but not served")),
+    );
+    fail_on(&problems, "items/server/openapi/subject.json");
+}
