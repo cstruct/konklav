@@ -14,6 +14,10 @@ docker compose -f examples/notes-app/python/compose.yaml up --build
 
 It leaves out what the scenarios below show: [federation](#federation), [bootstrap sets](#scenarios), [email delivery](#smtp-delivery), and [DPoP](#dpop) on its own, without a browser.
 
+## A deployment to start from
+
+[`deployment/`](deployment/README.md) runs the published image with PostgreSQL in Docker Compose: a configuration with the lines to change for production marked, a script that makes fresh secrets, and how to create the first operator. It needs no Rust or Node.js.
+
 ## Scenarios
 
 Each scenario starts real `konklav-server` processes, every one on a fresh database and its own free ports, and drives them over HTTP the way an app, a browser or an operator would. The tests run the same scenarios, so the examples stay true.
@@ -114,6 +118,7 @@ Last run with suite release v5.3.4, both plans had no failures, and the Basic OP
 - `src/bin/test-server.rs`: starts one server for another language's tests, such as the Python control-plane client's integration tests. It prints the surfaces' URLs and the bootstrap token as one JSON line, and stops when its stdin closes.
 - `bootstrap/`: the example bootstrap sets, nested and flat, and under `bootstrap/formats/<version>/` the sets of each bootstrap format: a released one's are frozen and must keep reading and applying unchanged, and the pending one's grow with it until a release ships it.
 - `diagrams/`: the diagrams in this README.
+- `deployment/`: the published image with PostgreSQL in Docker Compose, as a deployment to start from.
 - `notes-app/`: the showcase app in Docker Compose, with its own [README](notes-app/README.md). Its Rust services are the `konklav-sso-example` crate. CI's Examples workflow starts its Python version and runs `notes-app/python/smoke.sh` against it.
 
 ## Testing

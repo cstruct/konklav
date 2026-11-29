@@ -1,4 +1,5 @@
-//! Checks control-plane responses against the committed API document.
+//! Checks responses against the committed API documents of the three
+//! surfaces.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -7,16 +8,22 @@ use axum::http::{Method, StatusCode};
 use jsonschema::{Draft, Validator};
 use serde_json::Value;
 
-static DOCUMENT: LazyLock<Value> = LazyLock::new(|| {
-    let text = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/openapi/control-plane.json"
-    ));
-    serde_json::from_str(text).expect("the API document is JSON")
+/// The committed API documents. No method and path is in both, so a
+/// request's operation is found in whichever has it.
+static DOCUMENTS: LazyLock<[Value; 3]> = LazyLock::new(|| {
+    [
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/openapi/control-plane.json"
+        )),
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/openapi/relying.json")),
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/openapi/subject.json")),
+    ]
+    .map(|text| serde_json::from_str(text).expect("the API document is JSON"))
 });
 
-/// One validator per response schema, by JSON pointer into the document.
-static VALIDATORS: LazyLock<Mutex<HashMap<String, &'static Validator>>> =
+/// One validator per response schema, by document and JSON pointer into it.
+static VALIDATORS: LazyLock<Mutex<HashMap<(usize, String), &'static Validator>>> =
     LazyLock::new(Default::default);
 
 /// [`check`] for each result of a committed batch, against the operation
@@ -39,17 +46,18 @@ pub fn check_batch(sent: Option<&Value>, answer: &Value) {
     }
 }
 
-/// Panics unless `body` matches what the API document says the operation
+/// Panics unless `body` matches what the API documents say the operation
 /// answering `method` and `uri` returns with `status`. Requests that match
-/// no documented operation, such as the subject-facing surface's, pass.
+/// no documented operation pass, and so do bodies that aren't JSON, such as
+/// the change feed's stream.
 // r[impl item.api.responses]
 pub fn check(method: &Method, uri: &str, status: StatusCode, body: &Value) {
     let path = uri.split('?').next().unwrap_or(uri);
-    let Some(template) = operation(method, path) else {
+    let Some((document, template)) = operation(method, path) else {
         return;
     };
     let method = method.as_str().to_ascii_lowercase();
-    let responses = &DOCUMENT["paths"][template][&method]["responses"];
+    let responses = &DOCUMENTS[document]["paths"][template][&method]["responses"];
     let key = if responses.get(status.as_str()).is_some() {
         status.as_str()
     } else if responses.get("default").is_some() && !status.is_success() {
@@ -61,14 +69,25 @@ pub fn check(method: &Method, uri: &str, status: StatusCode, body: &Value) {
         "/paths/{}/{method}/responses/{key}/content/application~1json/schema",
         escape(template)
     );
-    if DOCUMENT.pointer(&pointer).is_none() {
+    let content = format!(
+        "/paths/{}/{method}/responses/{key}/content",
+        escape(template)
+    );
+    let other_content = DOCUMENTS[document]
+        .pointer(&content)
+        .and_then(Value::as_object)
+        .is_some_and(|types| !types.contains_key("application/json"));
+    if other_content {
+        return;
+    }
+    if DOCUMENTS[document].pointer(&pointer).is_none() {
         assert!(
             body.is_null(),
             "{method} {template} answered {status} with a body the API document doesn't list: {body}"
         );
         return;
     }
-    let validator = validator(&pointer);
+    let validator = validator(document, &pointer);
     let errors: Vec<String> = validator
         .iter_errors(body)
         .map(|error| format!("{} at {}", error, error.instance_path()))
@@ -80,17 +99,24 @@ pub fn check(method: &Method, uri: &str, status: StatusCode, body: &Value) {
     );
 }
 
-/// The document's path template for `path`, preferring literal segments,
+/// The document and path template for `path`, preferring literal segments,
 /// so `/v1/sessions/revoke` matches itself rather than `/v1/sessions/{id}`.
-fn operation(method: &Method, path: &str) -> Option<&'static str> {
+fn operation(method: &Method, path: &str) -> Option<(usize, &'static str)> {
     let method = method.as_str().to_ascii_lowercase();
     let segments: Vec<&str> = path.split('/').collect();
-    DOCUMENT["paths"]
-        .as_object()?
+    DOCUMENTS
         .iter()
-        .filter(|(_, item)| item.get(&method).is_some())
-        .map(|(template, _)| template.as_str())
-        .filter(|template| {
+        .enumerate()
+        .flat_map(|(document, value)| {
+            value["paths"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(move |(template, item)| (document, template, item))
+        })
+        .filter(|(_, _, item)| item.get(&method).is_some())
+        .map(|(document, template, _)| (document, template.as_str()))
+        .filter(|(_, template)| {
             let parts: Vec<&str> = template.split('/').collect();
             parts.len() == segments.len()
                 && parts
@@ -98,25 +124,27 @@ fn operation(method: &Method, path: &str) -> Option<&'static str> {
                     .zip(&segments)
                     .all(|(part, segment)| part.starts_with('{') || part == segment)
         })
-        .min_by_key(|template| template.matches('{').count())
+        .min_by_key(|(_, template)| template.matches('{').count())
 }
 
-fn validator(pointer: &str) -> &'static Validator {
+fn validator(document: usize, pointer: &str) -> &'static Validator {
     let mut validators = VALIDATORS.lock().unwrap_or_else(PoisonError::into_inner);
-    validators.entry(pointer.to_owned()).or_insert_with(|| {
-        // The whole document is the root, so its `#/components/...`
-        // references resolve; the `$ref` picks out one response schema.
-        let mut root = DOCUMENT.clone();
-        // A URI fragment can't hold the template's braces as they are.
-        let fragment = pointer.replace('{', "%7B").replace('}', "%7D");
-        root["$ref"] = Value::String(format!("#{fragment}"));
-        let validator = jsonschema::options()
-            .with_draft(Draft::Draft202012)
-            .should_validate_formats(true)
-            .build(&root)
-            .unwrap_or_else(|error| panic!("{pointer} isn't a valid schema: {error}"));
-        Box::leak(Box::new(validator))
-    })
+    validators
+        .entry((document, pointer.to_owned()))
+        .or_insert_with(|| {
+            // The whole document is the root, so its `#/components/...`
+            // references resolve; the `$ref` picks out one response schema.
+            let mut root = DOCUMENTS[document].clone();
+            // A URI fragment can't hold the template's braces as they are.
+            let fragment = pointer.replace('{', "%7B").replace('}', "%7D");
+            root["$ref"] = Value::String(format!("#{fragment}"));
+            let validator = jsonschema::options()
+                .with_draft(Draft::Draft202012)
+                .should_validate_formats(true)
+                .build(&root)
+                .unwrap_or_else(|error| panic!("{pointer} isn't a valid schema: {error}"));
+            Box::leak(Box::new(validator))
+        })
 }
 
 /// Escapes a path template as a JSON pointer segment.

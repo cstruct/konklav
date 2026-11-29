@@ -51,6 +51,27 @@ use tokio::sync::{Notify, mpsc};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Where Konklav is and how to authenticate to it.
+///
+/// ```
+/// use konklav_relying::Config;
+/// use konklav_relying_client::{ClientConfig, RelyingClient};
+///
+/// # async fn run() {
+/// let client = RelyingClient::new(ClientConfig {
+///     relying_url: "https://konklav.internal:8081".into(),
+///     subject_url: "https://id.example".into(),
+///     key_id: "0193a2f1-7c1e-7000-8000-000000000000".into(),
+///     secret: std::env::var("KONKLAV_SECRET").unwrap_or_default(),
+///     core: Config {
+///         issuer: "https://id.example".into(),
+///         audiences: vec!["docs-api".into()],
+///         ..Config::default()
+///     },
+/// });
+/// // Inside a tokio runtime; the tasks run until their handles are aborted.
+/// let _tasks = client.start();
+/// # }
+/// ```
 #[derive(Clone)]
 pub struct ClientConfig {
     /// Base URL of the relying surface, such as `https://konklav:8081`.

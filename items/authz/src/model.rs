@@ -368,6 +368,7 @@ impl Entitlements {
 
 /// An entitlement set as the relying surface serves it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EntitlementSet {
     pub subject_id: konklav_core::SubjectId,
     /// `None` for global-only sets (tokens without a tenant).

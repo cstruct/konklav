@@ -45,6 +45,27 @@ The core never makes network calls, reads clocks, spawns tasks or sleeps. Hosts 
 - `policy::Policy`: a builder (`tenant_actions`, `scope_actions`, `token_kinds`, `admit_flags`, `step_up`, `tenant_fact`, ...), `Policy::public`, `Policy::overriding`, `Policy::merge`, `check` and `requirements` with `ResolvedScope`s. It follows the Python binding's `konklav_relying.policy.Policy`.
 - `rate_limit::RateLimiter`: `begin` counts an event locally and returns `Attempt::Decided` or `Attempt::Store { call, local }`; `on_store_answer` and `on_store_failed` take the store's answer or failure. `STORE_SCRIPT` is the script both hosts run.
 
+### Config tuning
+
+Besides `issuer` and `audiences`, `Config` takes these tuning keys. Every
+key is optional and the defaults suit most hosts. Hosts pass them through
+by the same names (`konklav-py` as keyword arguments to `RelyingClient`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `leeway_seconds` | `30` | Clock skew tolerated when checking token times. |
+| `entitlement_ttl_ms` | `900000` (15 min) | How long an entitlement set or registered scope record may be used without a refresh. An entry unused for this long is forgotten. |
+| `debounce_ms` | `500` | How long an invalidated entry may still be used while its refresh is debounced. |
+| `refresh_margin_ms` | `60000` | Refresh an entry in use this long before it expires. |
+| `heartbeat_ms` | `10000` | The feed's heartbeat interval. Konklav sends one every 10 s. |
+| `missed_heartbeats` | `3` | How many heartbeat intervals of silence make the feed untrusted, so decisions fall back to the check API. |
+| `jwks_min_refresh_ms` | `30000` | The least time between JWKS refreshes caused by unknown key ids. |
+| `sweep_batch` | `50` | How many entries one `poll_work` hands out, so a wildcard invalidation becomes a rate-limited sweep. |
+| `registered_capacity` | `100000` | The most registered scope records kept; the least recently used go first. |
+| `unknown_scope_ttl_ms` | `5000` | How long a registered scope Konklav doesn't know is remembered as unknown. |
+| `dpop_max_age_seconds` | `60` | How old a DPoP proof may be. |
+| `dpop_replay_capacity` | `100000` | The most DPoP proofs remembered to refuse replays. One key's proofs take at most a hundredth of it; when it is full of fresh proofs, new ones are refused. |
+
 ## Relationships
 
 | Software item | Relationship |

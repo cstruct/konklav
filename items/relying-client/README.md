@@ -55,9 +55,48 @@ Native Rust host binding for the relying core, on tokio and reqwest.
 | `konklav-server` | The relying and subject-facing surfaces it talks to |
 | `konklav-axum` | Builds route policies for axum on it |
 
+## Usage
+
+Construct a `RelyingClient` from a `ClientConfig`, then start it inside a tokio runtime. The core's `Config` comes from `konklav-relying`, which this crate doesn't re-export:
+
+```rust
+use konklav_relying::Config;
+use konklav_relying_client::{ClientConfig, RelyingClient};
+
+let client = RelyingClient::new(ClientConfig {
+    relying_url: "https://konklav.internal:8081".into(),
+    subject_url: "https://id.example".into(),
+    key_id: "0193a2f1-7c1e-7000-8000-000000000000".into(),
+    secret: std::env::var("KONKLAV_SECRET").unwrap_or_default(),
+    core: Config {
+        issuer: "https://id.example".into(),
+        audiences: vec!["docs-api".into()],
+        ..Config::default()
+    },
+});
+// The tasks run until their handles are aborted.
+let _tasks = client.start();
+```
+
+The same example is a doctest on `ClientConfig`.
+
+`ClientConfig` has no defaults; every field is required:
+
+| Field | Meaning |
+|---|---|
+| `relying_url` | Base URL of the relying surface, such as `https://konklav:8081`: the feed, entitlements, JWKS and `/v1/check` |
+| `subject_url` | Base URL of the subject-facing surface, where the service principal logs in |
+| `key_id` | The service principal's secret-key credential id |
+| `secret` | That key's secret. `Debug` prints it as `[redacted]` |
+| `core` | The relying core's `konklav_relying::Config`: `issuer` and `audiences` must be set; the rest have defaults (`Config::default()`) |
+
+The core's tuning options and their defaults, such as cache lifetimes, heartbeats and DPoP limits, are documented in [`konklav-relying`](../relying/README.md).
+
+Connecting, and every request but the feed, time out after 10 seconds. The feed may stay silent for `heartbeat_ms` times `missed_heartbeats` of the core's `Config` before the client gives up on it. The client never follows a redirect.
+
 ## Running
 
-This is a library; construct a `RelyingClient` and call `start()`.
+This is a library; construct a `RelyingClient` as in [Usage](#usage) and call `start()`.
 
 ## Testing
 

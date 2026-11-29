@@ -200,6 +200,7 @@ impl TestApp {
             serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
         };
+        openapi::check(&Method::POST, uri, status, &body);
         Reply {
             status,
             headers,

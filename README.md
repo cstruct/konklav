@@ -27,8 +27,9 @@ It is designed around:
 
 This builds Konklav from a checkout, runs it locally with the development
 configuration and creates the first operator. You need Rust 1.88 or later,
-Docker, and OpenSSL with its headers (for example `brew install openssl@3`).
-Run the commands from the repository root.
+Node.js 24 or later with npm (to build the login page), Docker, and OpenSSL
+with its headers (for example `brew install openssl@3`). Run the commands
+from the repository root.
 
 1. Start Postgres. Konklav needs PostgreSQL 18 with the
    [`pg_jsonschema`](https://github.com/supabase/pg_jsonschema) extension,
@@ -38,18 +39,27 @@ Run the commands from the repository root.
    docker compose -f dev/compose.yaml up -d --wait
    ```
 
-2. Install `konklav-server`:
+2. Build the login page, which the server embeds, and install
+   `konklav-server`:
 
    ```sh
+   (cd items/login && npm ci && npm run build)
    cargo install --locked --path items/server
    ```
 
-3. Point it at the development configuration, create a signing key, apply
-   the migrations and serve:
+   Without the login page's build, the server serves a placeholder at
+   `/login/` instead, and `konklav login` can't sign in through the browser
+   in step 5.
+
+3. Point it at the development configuration, create its two keys (the
+   Ed25519 key that signs access tokens and the P-256 key that signs ID
+   tokens, since the development configuration makes Konklav an OpenID
+   provider), apply the migrations and serve:
 
    ```sh
    export KONKLAV_CONFIG=config/dev.styx KONKLAV_SECRETS=config/dev.secrets.styx
    openssl genpkey -algorithm Ed25519 -out config/dev.signing-key.pem
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out config/dev.id-token-key.pem
    konklav-server migrate
    konklav-server serve
    ```
@@ -144,6 +154,9 @@ see [`items/login`](items/login/README.md).
 
 ## Where next
 
+- **Your first relying system:** [the guide](docs/guides/first-integration.md)
+  carries on from the quickstart: a tenant, a role and a person, and a
+  Python relying system whose decision changes when the role is taken away.
 - **Vocabulary:** [`docs/nomenclature.md`](docs/nomenclature.md) defines
   subjects, tenants, memberships, roles, entitlement sets and the rest.
   Konklav's docs and APIs use these terms precisely.
@@ -161,8 +174,12 @@ see [`items/login`](items/login/README.md).
   [Python binding](items/py/README.md) or the
   [native Rust client](items/relying-client/README.md), on top of the
   [relying core](items/relying/README.md).
-- **Operating it:** the [server](items/server/README.md) (commands,
-  configuration, every endpoint), the [console](items/console/README.md),
+- **Looking things up:** [`docs/reference/`](docs/reference/README.md)
+  lists every configuration setting, endpoint, change-feed event, error code
+  and environment variable, and [`CHANGELOG.md`](CHANGELOG.md) what each
+  release changed.
+- **Operating it:** the [server](items/server/README.md), the
+  [console](items/console/README.md),
   the [operator CLI](items/cli/README.md),
   and [bootstrap sets](items/bootstrap/README.md) for seeding and
   importing.
@@ -204,8 +221,7 @@ see [`items/login`](items/login/README.md).
   client credentials, revocation and logout; peering between Konklav
   instances; and workload tokens.
 
-The Python binding isn't published to PyPI yet. v1, a prototype backed by
-Feldera, is preserved at tag `v1`.
+v1, a prototype backed by Feldera, is preserved at tag `v1`.
 
 ## Running in a container
 
@@ -214,15 +230,17 @@ The image runs `konklav-server serve` as a non-root user. Mount
 `/etc/konklav`:
 
 ```sh
-docker run --rm -v ./deploy:/etc/konklav:ro konklav/konklav migrate
-docker run -v ./deploy:/etc/konklav:ro -p 8080-8082:8080-8082 konklav/konklav
+docker run --rm -v ./deploy:/etc/konklav:ro cstruct/konklav migrate
+docker run -v ./deploy:/etc/konklav:ro -p 8080-8082:8080-8082 cstruct/konklav
 ```
 
-[`config/dev.styx`](config/dev.styx) and
-[`config/dev.secrets.styx`](config/dev.secrets.styx) show the shape of both
-files, and [`items/server`](items/server/README.md) describes the settings.
-The database must be PostgreSQL 18 with `pg_jsonschema`;
-[`dev/postgres`](dev/postgres/Dockerfile) builds such an image.
+[`examples/deployment`](examples/deployment/README.md) runs the image with
+PostgreSQL in Docker Compose, with a configuration to start a real
+deployment from and a script that makes fresh secrets.
+[`docs/reference/configuration.md`](docs/reference/configuration.md)
+describes every setting. The database must be PostgreSQL 18 with
+`pg_jsonschema`; [`dev/postgres`](dev/postgres/Dockerfile) builds such an
+image.
 
 ## Stack
 

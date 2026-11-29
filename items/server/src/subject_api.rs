@@ -26,6 +26,18 @@ use crate::error::{ApiError, ApiJson, ErrorCode};
 use crate::issue::{self, IssuedToken};
 use crate::{AppState, AuthContext, BrowserSettings, dpop, keys, pacing};
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
+    utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(login_password))
+        .routes(routes!(login_secret_key))
+        .routes(routes!(refresh))
+        .routes(routes!(select_tenant))
+        .routes(routes!(sign_out))
+        .routes(routes!(sign_out_others))
+}
+
 pub fn routes(state: &AppState) -> Router<AppState> {
     let paced = Router::new()
         .route("/login/password", post(login_password))
@@ -56,8 +68,12 @@ pub(crate) const RATE_LIMITS: [(i64, i64); 3] = [(10 * 60, 30), (60 * 60, 60), (
 pub(crate) const ADDRESS_LIMITS: [(i64, i64); 2] = [(10 * 60, 100), (24 * 60 * 60, 1000)];
 
 // r[impl session.client-kind]
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+/// Who receives the session: `browser` clients get the refresh token as an
+/// `HttpOnly` cookie and must send `Origin` and `X-Konklav-Client`;
+/// `native` clients get it in the body.
+#[derive(Debug, Clone, Copy, Default, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = ClientKindRequest)]
 pub(crate) enum Client {
     Browser,
     #[default]
@@ -67,7 +83,7 @@ pub(crate) enum Client {
 /// What an interactive login asks of the session it starts: the kind of
 /// client that receives it and the restrictive flags it should carry.
 /// Password, email-link, phone-code and invite logins all take these.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 pub(crate) struct SessionRequest {
     #[serde(default)]
     pub client: Client,
@@ -96,7 +112,7 @@ impl SessionRequest {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct PasswordLogin {
     identifier: String,
     password: String,
@@ -104,19 +120,22 @@ struct PasswordLogin {
     session: SessionRequest,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct SecretKeyLogin {
+    /// The secret key's id: the part of `key_id.secret` before the dot.
     key_id: String,
     secret: String,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, utoipa::ToSchema)]
 struct RefreshRequest {
+    /// A native client's refresh token; browsers send the cookie instead.
     refresh_token: Option<String>,
 }
 
-#[derive(Serialize)]
-struct TokenResponse {
+/// A new access token, and for a native client its refresh token.
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct TokenResponse {
     #[serde(flatten)]
     token: IssuedToken,
     /// Only for native clients; browser clients get a cookie.
@@ -125,7 +144,8 @@ struct TokenResponse {
     cursor: Cursor,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = SignedOut)]
 struct CursorResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     cursor: Option<Cursor>,
@@ -464,9 +484,18 @@ pub(crate) async fn start_session(
     Ok(with_cookies(Json(body).into_response(), cookies))
 }
 
-/// `POST /v1/login/password`
+/// Signs in with a password.
+///
+/// Starts a session for the subject whose password credential has this
+/// login identifier. When the credential requires MFA, the token is
+/// `partial` and only completes MFA at `POST /v1/login/mfa`. Rate limited,
+/// paced, and refused alike whatever is wrong.
 // r[impl authn.login.methods]
 // r[impl authn.login.session-request]
+#[utoipa::path(post, path = "/login/password", operation_id = "login_password", tag = "login",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body = PasswordLogin,
+    responses((status = 200, body = TokenResponse, description = "Signed in; a browser client gets the refresh token as a cookie")))]
 async fn login_password(
     State(state): State<AppState>,
     dpop::Bound(dpop_jkt): dpop::Bound,
@@ -563,9 +592,14 @@ pub(crate) async fn check_password(
     Ok(credential)
 }
 
-/// `POST /v1/login/secret-key`: service principals exchange a secret key
-/// for tokens. Native clients only.
+/// Signs in a service principal.
+///
+/// Service principals exchange a secret key for tokens. Native clients
+/// only. Rate limited, paced, and refused alike whatever is wrong.
 // r[impl authn.login.hashing-bound]
+#[utoipa::path(post, path = "/login/secret-key", operation_id = "login_secret_key", tag = "login",
+    request_body = SecretKeyLogin,
+    responses((status = 200, body = TokenResponse)))]
 async fn login_secret_key(
     State(state): State<AppState>,
     dpop::Bound(dpop_jkt): dpop::Bound,
@@ -720,8 +754,17 @@ pub(crate) async fn rotate(
     }
 }
 
-/// `POST /v1/refresh`: native clients send `refresh_token` in the body;
-/// browsers send the cookie.
+/// Refreshes a session.
+///
+/// Rotates the refresh token and issues a new access token. Native clients
+/// send `refresh_token` in the body; browsers send the cookie and
+/// `X-Konklav-Client`. Presenting a rotated refresh token again ends the
+/// session.
+#[utoipa::path(post, path = "/refresh", operation_id = "refresh", tag = "sessions",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body(content = Option<RefreshRequest>, description = "Omitted by browser clients"),
+    security((), ("refresh_cookie" = [])),
+    responses((status = 200, body = TokenResponse)))]
 async fn refresh(
     State(state): State<AppState>,
     dpop::Bound(dpop_jkt): dpop::Bound,
@@ -875,8 +918,14 @@ pub(crate) async fn verify_access_token_for(
     Ok((claims, session))
 }
 
-/// `POST /v1/sign-out`: ends the caller's session, identified by a bearer
-/// access token or, for browsers, the refresh cookie.
+/// Signs out.
+///
+/// Ends the caller's session, identified by an access token or, for
+/// browsers, the refresh cookie, which is cleared.
+#[utoipa::path(post, path = "/sign-out", operation_id = "sign_out", tag = "sessions",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required with the refresh cookie")),
+    security(("bearer" = []), ("refresh_cookie" = [])),
+    responses((status = 200, body = CursorResponse)))]
 async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     let mut conn = state.pool.get().await?;
     let (session_id, browser) = if headers.contains_key(header::AUTHORIZATION) {
@@ -913,8 +962,12 @@ fn clear_cookies(browser: Option<&BrowserSettings>, body: CursorResponse) -> Res
     with_cookies(Json(body).into_response(), cookies)
 }
 
-/// `POST /v1/sign-out/others`: ends every other session of the caller's
-/// subject.
+/// Signs out everywhere else.
+///
+/// Ends every other session of the caller's subject.
+#[utoipa::path(post, path = "/sign-out/others", operation_id = "sign_out_others", tag = "sessions",
+    security(("bearer" = [])),
+    responses((status = 200, body = CursorResponse)))]
 async fn sign_out_others(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -938,15 +991,21 @@ async fn sign_out_others(
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct SelectTenant {
     /// A tenant id, or `root`.
     tenant: String,
 }
 
-/// `POST /v1/login/tenant`: moves the caller's session into a tenant where
-/// the subject has an active membership, and issues a tenant token.
+/// Selects a tenant.
+///
+/// Moves the caller's session into a tenant where the subject has an
+/// active membership, and issues a token naming it.
 // r[impl authn.login.tenant-selection]
+#[utoipa::path(post, path = "/login/tenant", operation_id = "select_tenant", tag = "login",
+    security(("bearer" = [])),
+    request_body = SelectTenant,
+    responses((status = 200, body = TokenResponse)))]
 async fn select_tenant(
     State(state): State<AppState>,
     headers: HeaderMap,

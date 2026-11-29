@@ -841,3 +841,31 @@ fn batches_round_trip() {
         &json!({"error": {"code": "NOT_FOUND", "message": "role not found"}}),
     );
 }
+
+#[test]
+fn relying_check_requests_and_responses_round_trip() {
+    round_trips::<konklav_api::CheckRequest>(&json!({
+        "token": "eyJ...",
+        "requirements": {"tenant": ["document:read"]},
+        "audiences": ["example"],
+    }));
+    round_trips::<konklav_api::CheckResponse>(&json!({"decision": "allow", "revision": 7}));
+    round_trips::<konklav_api::CheckResponse>(&json!({
+        "decision": "deny",
+        "reason": "invalid_token",
+        "revision": null,
+    }));
+}
+
+#[test]
+fn relying_pages_round_trip() {
+    round_trips::<konklav_api::ErasedSubjectPage>(&json!({
+        "subjects": [{"subject": "0195e0a0-0000-7000-8000-000000000001", "erased_at": 1_764_000_000}],
+        "next": null,
+    }));
+    round_trips::<konklav_api::EventPage>(&json!({
+        "events": [{"cursor": 3, "kind": "tenant.changed", "payload": {"tenant": "0195e0a0-0000-7000-8000-000000000001"}}],
+        "next": 3,
+        "reset": false,
+    }));
+}

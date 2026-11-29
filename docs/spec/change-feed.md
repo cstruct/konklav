@@ -27,6 +27,8 @@ The change feed MUST include at least these event kinds:
 - `metadata.changed`
 - `invite.redeemed`
 - `access_request.changed`
+- `subject.changed`
+- `break_glass.used`
 
 r[feed.self-contained-session]
 `session.changed` events MUST carry enough state (session id, version,

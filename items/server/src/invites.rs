@@ -59,6 +59,16 @@ pub(crate) fn invites() -> OpenApiRouter<AppState> {
 /// Previewing and redeeming invites, paced; and making, listing and
 /// revoking a tenant's link-only invites, for a member holding
 /// `konklav:tenant:invite` there.
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn subject_documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(redeem_invite))
+        .routes(routes!(preview_invite))
+        .routes(routes!(create_tenant_invite, list_tenant_invites))
+        .routes(routes!(invitable_roles))
+        .routes(routes!(revoke_tenant_invite))
+}
+
 pub fn subject_routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/invites/redeem", post(redeem_invite))
@@ -563,9 +573,22 @@ async fn tenant_inviter(
     }
 }
 
-/// `POST /v1/tenants/{id}/invites` on the subject-facing surface: a
-/// link-only invite into the tenant, as `POST /v1/invites` makes one, its
-/// token shown once, and its inviter the calling member.
+/// Invites someone into a tenant.
+///
+/// A link-only invite into the tenant, as the control plane's
+/// `POST /v1/invites` makes one, its token shown once, and its inviter the
+/// calling member, who needs `konklav:tenant:invite` there and may give
+/// only roles they hold there. Idempotent on a caller-chosen `id`, as on
+/// the control plane.
+#[utoipa::path(post, path = "/tenants/{id}/invites", operation_id = "create_tenant_invite",
+    tag = "invites",
+    params(("id" = String, Path, description = "The tenant's id or key")),
+    request_body = CreateTenantInvite,
+    security(("bearer" = [])),
+    responses(
+        (status = 201, description = "Created; the token is in `token`, shown only once.", body = Written<CreatedInvite>),
+        (status = 200, description = "Already existed with the same content; a pending invite's new token is in `token`.", body = Written<CreatedInvite>),
+    ))]
 // r[impl authn.invite.tenant]
 // r[impl authn.invite.inviter]
 async fn create_tenant_invite(
@@ -589,9 +612,15 @@ async fn create_tenant_invite(
     .await
 }
 
-/// `GET /v1/tenants/{id}/invites` on the subject-facing surface: the
-/// tenant's link-only invites, newest first; never an emailed invite's
-/// address.
+/// Lists a tenant's invites.
+///
+/// The tenant's link-only invites, newest first; never an emailed
+/// invite's address. For a member holding `konklav:tenant:invite` there.
+#[utoipa::path(get, path = "/tenants/{id}/invites", operation_id = "list_tenant_invites",
+    tag = "invites",
+    params(("id" = String, Path, description = "The tenant's id or key"), TenantInviteQuery),
+    security(("bearer" = [])),
+    responses((status = 200, body = InvitePage)))]
 // r[impl authn.invite.tenant]
 async fn list_tenant_invites(
     State(state): State<AppState>,
@@ -614,15 +643,22 @@ async fn list_tenant_invites(
 }
 
 /// The roles a member's invite may give.
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct InvitableRoles {
     /// Their keys, sorted.
     roles: Vec<String>,
 }
 
-/// `GET /v1/tenants/{id}/invites/roles` on the subject-facing surface: the
-/// keys of the roles the calling member's invites may give there, those
-/// their membership holds tenant-wide that name no `konklav:` action.
+/// Lists the roles a member's invites may give.
+///
+/// The keys of the roles the calling member's invites may give in the
+/// tenant: those their membership holds tenant-wide that name no
+/// `konklav:` action. For a member holding `konklav:tenant:invite` there.
+#[utoipa::path(get, path = "/tenants/{id}/invites/roles", operation_id = "list_invitable_roles",
+    tag = "invites",
+    params(("id" = String, Path, description = "The tenant's id or key")),
+    security(("bearer" = [])),
+    responses((status = 200, body = InvitableRoles)))]
 // r[impl authn.invite.tenant-roles-listed]
 async fn invitable_roles(
     State(state): State<AppState>,
@@ -642,9 +678,15 @@ async fn invitable_roles(
     Ok(Json(InvitableRoles { roles: keys }))
 }
 
-/// `POST /v1/tenants/{id}/invites/{invite}/revoke` on the subject-facing
-/// surface: revokes one of the tenant's link-only invites; any other is not
-/// found.
+/// Revokes a tenant's invite.
+///
+/// Revokes one of the tenant's link-only invites; any other is not found.
+/// For a member holding `konklav:tenant:invite` there.
+#[utoipa::path(post, path = "/tenants/{id}/invites/{invite}/revoke",
+    operation_id = "revoke_tenant_invite", tag = "invites",
+    params(("id" = String, Path, description = "The tenant's id or key"), ("invite" = uuid::Uuid, Path, description = "The invite's id")),
+    security(("bearer" = [])),
+    responses((status = 200, body = Invite)))]
 // r[impl authn.invite.tenant]
 async fn revoke_tenant_invite(
     State(state): State<AppState>,
@@ -707,8 +749,10 @@ pub(crate) fn invite(challenge: challenges::Challenge) -> Invite {
     }
 }
 
-#[derive(Deserialize)]
+/// An invite's redemption. Signed in, it takes only the token.
+#[derive(Deserialize, utoipa::ToSchema)]
 struct RedeemInvite {
+    /// The invite's token.
     token: String,
     /// A new password for an emailed invite's address, or that address's
     /// existing one; or, with `identifier`, a link-only invite redeemer's.
@@ -727,8 +771,11 @@ struct RedeemInvite {
     session: SessionRequest,
 }
 
-#[derive(Deserialize)]
+/// An invite to preview.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = InvitePreviewRequest)]
 struct PreviewRequest {
+    /// The invite's token.
     token: String,
 }
 
@@ -816,10 +863,15 @@ async fn check_token(
     found.ok_or_else(invalid_invite)
 }
 
-/// `POST /v1/invites/preview`: what an invite is for, shown to whoever
-/// holds its token before signing in, so a login application can say who
-/// invites them to what. Invites that can't be redeemed fail as redeeming
-/// them would, so a revoked invite looks expired, or unknown.
+/// Previews an invite.
+///
+/// What an invite is for, shown to whoever holds its token before signing
+/// in, so a login application can say who invites them to what. Invites
+/// that can't be redeemed fail as redeeming them would, so a revoked invite
+/// looks expired, or unknown. Public; rate limited and paced.
+#[utoipa::path(post, path = "/invites/preview", operation_id = "preview_invite", tag = "invites",
+    request_body = PreviewRequest,
+    responses((status = 200, body = InvitePreview)))]
 // r[impl authn.invite.preview]
 // r[impl metadata.public]
 async fn preview_invite(
@@ -844,13 +896,23 @@ async fn preview_invite(
     }))
 }
 
-/// `POST /v1/invites/redeem`. An emailed invite links a password credential
-/// for the invited address to a new subject, or proves the existing one. A
-/// link-only invite is redeemed by whoever holds it: a signed-in subject
-/// (with an `Authorization` header), or the owner of an existing password
-/// account. Either way the invited membership is activated, and a login
-/// starts a session. Only an account that requires MFA gets its partial
-/// session without redeeming anything, and redeems signed in after MFA.
+/// Redeems an invite.
+///
+/// An emailed invite links a password credential for the invited address
+/// to a new subject, or proves the existing one. A link-only invite is
+/// redeemed by whoever holds it: a signed-in subject (with an access
+/// token, sending only the token), the owner of an existing password
+/// account, or, if the invite lets them, a newcomer signing up. Either way
+/// the invited membership is activated. Without an access token it signs in
+/// and answers a session, as password login does; only an account that
+/// requires MFA gets its partial session without redeeming anything, and
+/// redeems signed in after MFA. Rate limited and paced.
+#[utoipa::path(post, path = "/invites/redeem", operation_id = "redeem_invite", tag = "invites",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body = RedeemInvite,
+    security((), ("bearer" = [])),
+    responses((status = 200, body = RedeemResponse,
+        description = "Signed in, a session; a browser client gets the refresh token as a cookie. Redeemed signed in, the redemption.")))]
 // r[impl authn.invite.redeem]
 // r[impl authn.login.session-request]
 async fn redeem_invite(
@@ -1068,13 +1130,53 @@ async fn sign_up(
 
 /// What a signed-in redemption answers: the membership it joined, if any,
 /// and the change-feed cursor of its last event.
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = RedeemedInvite)]
 struct Redeemed {
+    /// The invite's id.
     invite: uuid::Uuid,
+    /// The signed-in subject.
     subject: SubjectId,
+    /// The tenant joined, if the invite was to one.
     tenant: Option<konklav_core::TenantId>,
+    /// The membership joined, if the invite was to a tenant.
     membership: Option<MembershipId>,
     cursor: Option<konklav_core::Cursor>,
+}
+
+/// What redeeming an invite answers: a session when it signs in, or the
+/// redemption when the subject is signed in already. Only describes the
+/// response; the session is `TokenResponse`, which the login operations
+/// describe.
+struct RedeemResponse;
+
+impl utoipa::PartialSchema for RedeemResponse {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::{OneOfBuilder, Ref};
+        OneOfBuilder::new()
+            .item(Ref::from_schema_name("TokenResponse"))
+            .item(Ref::from_schema_name(<Redeemed as utoipa::ToSchema>::name()))
+            .into()
+    }
+}
+
+impl utoipa::ToSchema for RedeemResponse {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "InviteRedemption".into()
+    }
+
+    fn schemas(
+        schemas: &mut Vec<(
+            String,
+            utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>,
+        )>,
+    ) {
+        schemas.push((
+            <Redeemed as utoipa::ToSchema>::name().into_owned(),
+            <Redeemed as utoipa::PartialSchema>::schema(),
+        ));
+        <Redeemed as utoipa::ToSchema>::schemas(schemas);
+    }
 }
 
 /// Redeems a link-only invite for the signed-in subject. It starts no

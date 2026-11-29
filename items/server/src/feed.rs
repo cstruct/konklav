@@ -5,17 +5,16 @@ use std::collections::{BTreeSet, VecDeque};
 use std::convert::Infallible;
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::routing::get;
-use axum::{Json, Router};
 use futures_util::Stream;
+use konklav_api::{EventPage, EventQuery};
 use konklav_core::feed::{FeedEvent, POSITION, RESET, SessionChanged};
 use konklav_core::{Cursor, SessionId};
 use konklav_store::metadata::Object;
 use konklav_store::{Pool, events, sessions};
-use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::error::{ApiError, ErrorCode};
@@ -27,11 +26,13 @@ use crate::{AppState, capabilities};
 pub const HEARTBEAT: Duration = Duration::from_secs(10);
 const PAGE: i64 = 200;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/events", get(stream_events))
-        .route("/events/batch", get(batch_events))
-        .route("/session-states/{id}", get(session_state))
+/// The change feed's routes, with the `OpenAPI` description of each taken
+/// from its handler's `#[utoipa::path]`.
+pub(crate) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new()
+        .routes(utoipa_axum::routes!(stream_events))
+        .routes(utoipa_axum::routes!(batch_events))
+        .routes(utoipa_axum::routes!(session_state))
 }
 
 /// Wakes streams when events are appended, and bounds how many are open.
@@ -101,16 +102,7 @@ pub async fn listen(url: String, hub: std::sync::Arc<FeedHub>) {
     }
 }
 
-#[derive(Deserialize, Default)]
-struct FeedQuery {
-    /// Comma-separated event kinds; every kind when absent.
-    kinds: Option<String>,
-    /// Resume after this cursor (the SSE `Last-Event-ID` header wins).
-    after: Option<i64>,
-    limit: Option<i64>,
-}
-
-fn kinds(query: &FeedQuery) -> Option<BTreeSet<String>> {
+fn kinds(query: &EventQuery) -> Option<BTreeSet<String>> {
     query.kinds.as_ref().map(|kinds| {
         kinds
             .split(',')
@@ -255,15 +247,23 @@ impl Drop for StreamSlot {
     }
 }
 
-/// `GET /v1/events`: Server-Sent Events. Each event's `id` is its cursor;
-/// reconnect with `Last-Event-ID` to resume.
+/// Streams the change feed.
+///
+/// Server-Sent Events: each event's `id` is its cursor, its `event` its
+/// kind and its `data` a `FeedEvent` as JSON. The stream starts with a
+/// `position` or a `reset` event, sends `caught_up` once it has served what
+/// was there, and a `:heartbeat` comment every 10 seconds while idle.
+/// Reconnect with `Last-Event-ID` to resume.
 // r[impl feed.sse]
 // r[impl feed.sse.kinds-filter]
 // r[impl feed.at-least-once]
+#[utoipa::path(get, path = "/events", operation_id = "stream_events", tag = "feed",
+    params(EventQuery, ("Last-Event-ID" = Option<i64>, Header, description = "Resume after this cursor")),
+    responses((status = 200, description = "A stream of Server-Sent Events", content_type = "text/event-stream", body = String)))]
 async fn stream_events(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<FeedQuery>,
+    Query(query): Query<EventQuery>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let mut conn = state.pool.get().await?;
     // r[impl feed.authorization]
@@ -354,22 +354,18 @@ async fn stream_events(
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(HEARTBEAT).text("heartbeat")))
 }
 
-#[derive(Serialize)]
-struct Batch {
-    events: Vec<FeedEvent>,
-    /// Pass as `after` to continue.
-    next: Cursor,
-    /// The requested cursor couldn't be resumed: treat cached state as stale.
-    reset: bool,
-}
-
-/// `GET /v1/events/batch?after=&kinds=&limit=`: the feed as paged JSON.
+/// Reads a page of the change feed.
+///
+/// The feed as paged JSON, for consumers that poll.
 // r[impl feed.batch]
+#[utoipa::path(get, path = "/events/batch", operation_id = "batch_events", tag = "feed",
+    params(EventQuery),
+    responses((status = 200, body = EventPage)))]
 async fn batch_events(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<FeedQuery>,
-) -> Result<Json<Batch>, ApiError> {
+    Query(query): Query<EventQuery>,
+) -> Result<Json<EventPage>, ApiError> {
     let mut conn = state.pool.get().await?;
     let caller = require_service(&state, &mut conn, &headers).await?;
     let access = Access::of(&mut conn, caller).await?;
@@ -379,7 +375,7 @@ async fn batch_events(
     let page = events::after(&mut conn, cursor, limit).await?;
     let next = page.last().map_or(cursor, |e| Cursor::new(e.cursor));
     let kinds = kinds(&query);
-    Ok(Json(Batch {
+    Ok(Json(EventPage {
         events: page
             .into_iter()
             .filter(|e| visible(e, kinds.as_ref(), &access))
@@ -390,8 +386,13 @@ async fn batch_events(
     }))
 }
 
-/// `GET /v1/session-states/{id}`: a session's state in the same shape as a
-/// `session.changed` payload, for caches that haven't seen it yet.
+/// A session's state.
+///
+/// In the same shape as a `session.changed` payload, for caches that
+/// haven't seen one yet.
+#[utoipa::path(get, path = "/session-states/{id}", operation_id = "session_state", tag = "feed",
+    params(("id" = SessionId, Path)),
+    responses((status = 200, body = SessionChanged)))]
 async fn session_state(
     State(state): State<AppState>,
     headers: HeaderMap,

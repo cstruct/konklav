@@ -166,15 +166,25 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/capabilities", get(own_capabilities))
 }
 
-#[derive(Serialize)]
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(own_capabilities))
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
 struct OwnCapabilities {
     subject: SubjectId,
     capabilities: Vec<String>,
 }
 
-/// `GET /v1/capabilities`: the control-plane capabilities the caller holds,
-/// so operator tools can tell what they may do before trying it.
+/// Lists the caller's capabilities.
+///
+/// The control-plane capabilities the caller holds, so operator tools can
+/// tell what they may do before trying it.
 // r[impl authz.control-plane.own-capabilities]
+#[utoipa::path(get, path = "/capabilities", operation_id = "own_capabilities", tag = "sessions",
+    security(("bearer" = [])),
+    responses((status = 200, body = OwnCapabilities)))]
 async fn own_capabilities(
     State(state): State<AppState>,
     headers: HeaderMap,

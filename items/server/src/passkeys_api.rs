@@ -25,7 +25,10 @@ use konklav_store::subjects::{self, SubjectKind, SubjectState};
 use konklav_store::{Connection, catalog};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
-use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::{
+    CreationChallengeResponse, PublicKeyCredential, RegisterPublicKeyCredential,
+    RequestChallengeResponse,
+};
 
 use crate::client_address::ClientAddress;
 use crate::error::{ApiError, ApiJson, ErrorCode};
@@ -35,6 +38,19 @@ use crate::subject_api::{
     invalid_credentials, refuse_impersonation, require_recent, start_session,
 };
 use crate::{AppState, pacing};
+
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
+    utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(login_options))
+        .routes(routes!(login))
+        .routes(routes!(step_up_options))
+        .routes(routes!(list))
+        .routes(routes!(registration_options))
+        .routes(routes!(register))
+        .routes(routes!(remove))
+}
 
 pub fn routes(state: &AppState) -> Router<AppState> {
     let paced = Router::new()
@@ -79,16 +95,31 @@ fn rejected(error: &Rejected) -> ApiError {
 }
 
 /// The browser's options and the token naming the ceremony.
-#[derive(Serialize)]
-struct Ceremony<T> {
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = PasskeyCeremony)]
+struct Ceremony {
+    /// Sent back with the browser's response to finish the ceremony.
     ceremony: String,
-    options: T,
+    /// WebAuthn options for `navigator.credentials.create()` (registration)
+    /// or `navigator.credentials.get()` (login and step-up).
+    #[schema(value_type = Object)]
+    options: Options,
+}
+
+/// A ceremony's WebAuthn options, serialized as they are.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Options {
+    Create(CreationChallengeResponse),
+    Get(RequestChallengeResponse),
 }
 
 /// A passkey as its subject sees it.
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = OwnPasskey)]
 struct PasskeyView {
     id: CredentialId,
+    /// The name the subject gave it.
     label: String,
     created_at: DateTime<Utc>,
     last_used_at: Option<DateTime<Utc>>,
@@ -242,18 +273,28 @@ async fn account_name(conn: &mut Connection, subject: SubjectId) -> Result<Strin
         .map_or_else(|| subject.to_string(), |c| c.identifier))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasskeyRegistrationStart)]
 struct RegistrationStart {
+    /// A name for the passkey, 1 to 100 characters.
     label: String,
 }
 
-/// `POST /v1/passkeys/registration/options`
+/// Starts registering a passkey.
+///
+/// Returns the options for `navigator.credentials.create()`; finish with
+/// `POST /v1/passkeys/registration`. Needs a recent, non-impersonated
+/// session of a person.
 // r[impl authn.passkey.registration]
+#[utoipa::path(post, path = "/passkeys/registration/options", operation_id = "start_passkey_registration", tag = "passkeys",
+    security(("bearer" = [])),
+    request_body = RegistrationStart,
+    responses((status = 200, body = Ceremony)))]
 async fn registration_options(
     State(state): State<AppState>,
     headers: HeaderMap,
     ApiJson(body): ApiJson<RegistrationStart>,
-) -> Result<Json<Ceremony<impl Serialize>>, ApiError> {
+) -> Result<Json<Ceremony>, ApiError> {
     let verifier = verifier(&state)?;
     let label = body.label.trim().to_owned();
     if label.is_empty() || label.chars().count() > LABEL_MAX {
@@ -299,12 +340,19 @@ async fn registration_options(
         details,
     )
     .await?;
-    Ok(Json(Ceremony { ceremony, options }))
+    Ok(Json(Ceremony {
+        ceremony,
+        options: Options::Create(options),
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasskeyRegistration)]
 struct Registration {
+    /// From `POST /v1/passkeys/registration/options`.
     ceremony: String,
+    /// The browser's WebAuthn attestation (`PublicKeyCredential`).
+    #[schema(value_type = Object)]
     credential: RegisterPublicKeyCredential,
 }
 
@@ -328,7 +376,15 @@ async fn restrictive_flags(
         .collect())
 }
 
-/// `POST /v1/passkeys/registration`
+/// Registers a passkey.
+///
+/// Finishes a registration started at
+/// `POST /v1/passkeys/registration/options`. The passkey carries the
+/// restrictive flags of the session that registered it.
+#[utoipa::path(post, path = "/passkeys/registration", operation_id = "register_passkey", tag = "passkeys",
+    security(("bearer" = [])),
+    request_body = Registration,
+    responses((status = 201, body = PasskeyView)))]
 async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -374,15 +430,20 @@ async fn register(
     Ok((StatusCode::CREATED, Json(view)).into_response())
 }
 
-/// `POST /v1/login/passkey/options`: anyone may start a login, and each
-/// start stores a ceremony, so starts are limited per client address. The
+/// Starts a passkey login.
+///
+/// Returns the options for `navigator.credentials.get()`; finish with
+/// `POST /v1/login/passkey`. Anyone may start a login, and each start
+/// stores a ceremony, so starts are limited per client address. The
 /// ceremony records the address, keyed as login attempts key it, as its
 /// recipient, which is what the limit counts.
 // r[impl authn.passkey.login-start-limit]
+#[utoipa::path(post, path = "/login/passkey/options", operation_id = "start_passkey_login", tag = "login",
+    responses((status = 200, body = Ceremony)))]
 async fn login_options(
     State(state): State<AppState>,
     address: ClientAddress,
-) -> Result<Json<Ceremony<impl Serialize>>, ApiError> {
+) -> Result<Json<Ceremony>, ApiError> {
     let verifier = verifier(&state)?;
     let (options, ceremony_state) = verifier.start_login().map_err(ApiError::internal)?;
     let mut conn = state.pool.get().await?;
@@ -415,12 +476,19 @@ async fn login_options(
         details,
     )
     .await?;
-    Ok(Json(Ceremony { ceremony, options }))
+    Ok(Json(Ceremony {
+        ceremony,
+        options: Options::Get(options),
+    }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = PasskeyLogin)]
 struct Login {
+    /// From `POST /v1/login/passkey/options`.
     ceremony: String,
+    /// The browser's WebAuthn assertion (`PublicKeyCredential`).
+    #[schema(value_type = Object)]
     credential: PublicKeyCredential,
     /// Restrictive session flags the client asks for, from the catalog's
     /// requestable ones.
@@ -430,10 +498,17 @@ struct Login {
     client: Client,
 }
 
-/// `POST /v1/login/passkey`: logs in with a discoverable passkey; no login
-/// identifier is needed.
+/// Signs in with a passkey.
+///
+/// Finishes a login started at `POST /v1/login/passkey/options` with a
+/// discoverable passkey; no login identifier is needed. Rate limited and
+/// refused alike whatever is wrong.
 // r[impl authn.login.methods]
 // r[impl authn.passkey.discoverable]
+#[utoipa::path(post, path = "/login/passkey", operation_id = "login_passkey", tag = "login",
+    params(("X-Konklav-Client" = Option<String>, Header, description = "Required from browser clients")),
+    request_body = Login,
+    responses((status = 200, body = crate::subject_api::TokenResponse, description = "Signed in; a browser client gets the refresh token as a cookie")))]
 async fn login(
     State(state): State<AppState>,
     crate::dpop::Bound(dpop_jkt): crate::dpop::Bound,
@@ -500,12 +575,17 @@ async fn login(
     .await
 }
 
-/// `POST /v1/step-up/passkey/options`: starts a step-up with one of the
-/// session's subject's passkeys; finish it with `POST /v1/step-up`.
+/// Starts a passkey step-up.
+///
+/// Starts a step-up with one of the session's subject's passkeys; finish it
+/// with `POST /v1/step-up`.
+#[utoipa::path(post, path = "/step-up/passkey/options", operation_id = "start_passkey_step_up", tag = "step-up",
+    security(("bearer" = [])),
+    responses((status = 200, body = Ceremony)))]
 async fn step_up_options(
     State(state): State<AppState>,
     headers: HeaderMap,
-) -> Result<Json<Ceremony<impl Serialize>>, ApiError> {
+) -> Result<Json<Ceremony>, ApiError> {
     let verifier = verifier(&state)?;
     let mut conn = state.pool.get().await?;
     let session = full_session(&state, &mut conn, &headers).await?;
@@ -530,7 +610,10 @@ async fn step_up_options(
         details,
     )
     .await?;
-    Ok(Json(Ceremony { ceremony, options }))
+    Ok(Json(Ceremony {
+        ceremony,
+        options: Options::Get(options),
+    }))
 }
 
 /// Verifies a step-up assertion for `session` and records the key's use.
@@ -565,8 +648,13 @@ pub(crate) async fn verify_step_up(
     Ok(())
 }
 
-/// `GET /v1/passkeys`: the caller's active passkeys.
+/// Lists passkeys.
+///
+/// The caller's active passkeys.
 // r[impl authn.passkey.management]
+#[utoipa::path(get, path = "/passkeys", operation_id = "list_passkeys", tag = "passkeys",
+    security(("bearer" = [])),
+    responses((status = 200, body = Vec<PasskeyView>)))]
 async fn list(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -578,15 +666,24 @@ async fn list(
     Ok(Json(passkeys.iter().filter_map(PasskeyView::of).collect()))
 }
 
-#[derive(Serialize)]
+/// The event-feed position after a passkey is removed.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = PasskeyRemoved)]
 struct Removed {
+    /// The last session-end event, when other sessions were ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     cursor: Option<Cursor>,
 }
 
-/// `DELETE /v1/passkeys/{id}`: revokes one of the caller's passkeys and
-/// ends the other sessions started with it.
+/// Removes a passkey.
+///
+/// Revokes one of the caller's passkeys and ends the other sessions started
+/// with it. Needs a recent, non-impersonated session.
 // r[impl credential.revocation-ends-sessions]
+#[utoipa::path(delete, path = "/passkeys/{id}", operation_id = "remove_passkey", tag = "passkeys",
+    params(("id" = CredentialId, Path, description = "The passkey")),
+    security(("bearer" = [])),
+    responses((status = 200, body = Removed)))]
 async fn remove(
     State(state): State<AppState>,
     headers: HeaderMap,

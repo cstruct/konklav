@@ -49,6 +49,16 @@ const PARTIAL_COOKIE: Cookie = Cookie {
 };
 const LOGIN_MINUTES: i64 = 10;
 
+/// The routes' `OpenAPI` description, for the subject-facing API document.
+pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    use utoipa_axum::routes;
+    utoipa_axum::router::OpenApiRouter::new()
+        .routes(routes!(start))
+        .routes(routes!(callback))
+        .routes(routes!(take_partial))
+        .routes(routes!(link))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/login/oidc/{provider}/start", get(start))
@@ -103,10 +113,17 @@ fn partial_cookie(browser: &BrowserSettings, value: &str, max_age: i64) -> Heade
     PARTIAL_COOKIE.set_for(browser, value, max_age)
 }
 
-/// `POST /v1/login/oidc/partial`: hands the page the partial access token a
-/// federated sign-in left in a cookie, once, so it can complete MFA with
-/// `POST /v1/login/mfa` as after a password login.
+/// Takes a federated sign-in's partial access token.
+///
+/// Hands the page the partial access token a federated sign-in left in the
+/// `konklav_partial` cookie, once, so it can complete MFA with
+/// `POST /v1/login/mfa` as after a password login. For browser clients:
+/// the request must come from an allowed `Origin` and carry
+/// `X-Konklav-Client`.
 // r[impl federation.local-mfa]
+#[utoipa::path(post, path = "/login/oidc/partial", operation_id = "federation_take_partial", tag = "federation",
+    params(("X-Konklav-Client" = String, Header, description = "Required")),
+    responses((status = 200, body = crate::issue::IssuedToken, description = "The partial session's access token; the cookie is cleared")))]
 async fn take_partial(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -172,15 +189,31 @@ async fn begin(
     Ok((url, state))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct StartQuery {
+    /// Where to send the browser afterwards: one of the provider's return
+    /// URLs, the first if absent.
     return_to: Option<String>,
     /// The thumbprint of the DPoP key to bind the session to: a navigation
     /// can't carry a proof.
     dpop_jkt: Option<String>,
 }
 
-/// `GET /v1/login/oidc/{provider}/start`
+/// Signs in through an identity provider.
+///
+/// Starts an OpenID Connect authorization code flow (OpenID Connect Core
+/// 3.1) with PKCE (RFC 7636) at the identity provider, or an OAuth 2.0 one
+/// (RFC 6749 4.1) for providers without OpenID Connect: keeps `state`,
+/// `nonce` and the PKCE verifier, binds them to the browser with a cookie,
+/// and sends the browser to the provider. A browser navigates here; the
+/// session it starts is a browser session.
+#[utoipa::path(get, path = "/login/oidc/{provider}/start", operation_id = "federation_start", tag = "federation",
+    params(("provider" = String, Path, description = "The identity provider's id"), StartQuery),
+    responses(
+        (status = 303, description = "To the identity provider",
+            headers(("Location" = String, description = "The provider's authorization URL"))),
+    ))]
 async fn start(
     State(state): State<AppState>,
     Path(provider_id): Path<String>,
@@ -228,19 +261,38 @@ async fn start(
     Ok(response)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
+#[schema(as = FederationLinkRequest)]
 struct LinkRequest {
+    /// Where to send the browser afterwards: one of the provider's return
+    /// URLs, the first if absent.
     return_to: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = FederationLinkStarted)]
 struct LinkStarted {
+    /// Where the browser goes next: the identity provider.
     authorization_url: String,
 }
 
-/// `POST /v1/credentials/oidc/{provider}/link`: for a signed-in subject. The
-/// browser then navigates to `authorization_url`.
+/// Links an identity provider's account.
+///
+/// For a signed-in subject adding an account at an identity provider as a
+/// federated credential. Starts the provider's authorization code flow
+/// (OpenID Connect Core 3.1, RFC 7636) bound to the browser by a cookie;
+/// the browser then navigates to `authorization_url`, and the callback
+/// links the account. For browser clients: the request must come from an
+/// allowed `Origin` and carry `X-Konklav-Client`.
 // r[impl federation.linking]
+#[utoipa::path(post, path = "/credentials/oidc/{provider}/link", operation_id = "federation_link", tag = "federation",
+    params(
+        ("provider" = String, Path, description = "The identity provider's id"),
+        ("X-Konklav-Client" = String, Header, description = "Required"),
+    ),
+    request_body = LinkRequest,
+    security(("bearer" = [])),
+    responses((status = 200, body = LinkStarted)))]
 async fn link(
     State(state): State<AppState>,
     Path(provider_id): Path<String>,
@@ -275,10 +327,15 @@ async fn link(
     Ok(response)
 }
 
-#[derive(Deserialize)]
+/// The identity provider's authorization response (RFC 6749 4.1.2).
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct CallbackQuery {
+    /// The `state` Konklav sent, which must match the browser's cookie.
     state: Option<String>,
+    /// The authorization code.
     code: Option<String>,
+    /// The provider's error, if it refused.
     error: Option<String>,
 }
 
@@ -366,8 +423,25 @@ async fn take_challenge(
     Ok((challenge, details))
 }
 
-/// `GET /v1/login/oidc/{provider}/callback`
+/// Completes a sign-in through an identity provider.
+///
+/// The redirect URI the identity provider sends the browser back to (RFC
+/// 6749 4.1.2). Konklav checks `state` against the browser's cookie,
+/// exchanges the code with PKCE, validates the ID token (OpenID Connect
+/// Core 3.1.3.7), adds the provider's userinfo claims and then starts a
+/// browser session or links the account. It redirects to the return URL
+/// with `signed_in=true` (the refresh token in its cookie),
+/// `signed_in=mfa_required` (see `POST /v1/login/oidc/partial`),
+/// `linked=true`, or `error`: `provider_error`, `invalid_id_token`,
+/// `requirements_not_met`, `account_not_linked` or
+/// `account_linked_elsewhere`.
 // r[impl federation.session]
+#[utoipa::path(get, path = "/login/oidc/{provider}/callback", operation_id = "federation_callback", tag = "federation",
+    params(("provider" = String, Path, description = "The identity provider's id"), CallbackQuery),
+    responses(
+        (status = 303, description = "To the return URL",
+            headers(("Location" = String, description = "The return URL with `signed_in`, `linked` or `error`"))),
+    ))]
 async fn callback(
     State(state): State<AppState>,
     Path(provider_id): Path<String>,

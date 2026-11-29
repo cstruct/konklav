@@ -1,0 +1,65 @@
+// A starting point for running Konklav from its container image, with
+// compose.yaml next to this file. Paths are inside the container, where the
+// working directory is /etc/konklav. Every setting is described in
+// docs/reference/configuration.md.
+//
+// As it stands this runs on localhost to try it out. For a real deployment,
+// change the lines marked "Deployment:".
+
+listen {
+    subject "0.0.0.0:8080"
+    relying "0.0.0.0:8081"
+    control "0.0.0.0:8082"
+    // Deployment: the addresses of the reverse proxies in front of Konklav,
+    // so per-address rate limits see the client's address.
+    // trusted_proxies ("10.0.0.10")
+}
+
+database {
+    host postgres
+    port 5432
+    name konklav
+    user konklav
+    // The password is in secrets.styx.
+    max_connections 10
+}
+
+telemetry {
+    service_name konklav
+    logs {
+        level info
+        format json
+    }
+}
+
+tokens {
+    // Deployment: Konklav's public https URL, such as
+    // "https://auth.example.com". A plain-HTTP issuer is accepted only on a
+    // loopback host, which makes this a development configuration.
+    issuer "http://localhost:8080"
+    // The `aud` your relying systems expect.
+    audience example
+    signing_key_file "keys/signing-key.pem"
+    // Where clients address Konklav in DPoP proofs: the issuer, and the
+    // control plane, which the operator CLI reaches with --control-url.
+    // Deployment: your issuer and the control plane's own URL.
+    dpop_urls ("http://localhost:8080" "http://localhost:8082")
+}
+
+// Encrypts TOTP seeds; the key is in secrets.styx.
+// mfa is a secrets-file section only, so nothing is needed here.
+
+// Optional sections, each described in docs/reference/configuration.md:
+//
+// browser { allowed_origins ("https://app.example.com") }
+//     browser sign-in with the refresh cookie (needs an https issuer)
+// login_page { enabled true }
+//     the built-in login page at {issuer}/login/, which needs `browser`
+// oidc_provider { id_token_key_file "keys/id-token-key.pem" }
+//     Konklav as an OpenID provider for off-the-shelf OIDC clients
+// native_handoff { enabled true }
+//     `konklav login` through the browser, which needs a login page
+// identity_providers ({...})
+//     signing in through other OpenID providers or GitHub
+// history { enabled true }
+//     explaining decisions as of a past time

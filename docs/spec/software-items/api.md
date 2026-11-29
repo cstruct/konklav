@@ -1,8 +1,8 @@
 # API Software Item
 
 Stable implementation contracts owned by `konklav-api`, which defines the
-transport types of Konklav's HTTP surfaces, starting with the control-plane
-surface.
+transport types of Konklav's HTTP surfaces: so far the control-plane and
+relying surfaces.
 
 r[item.api.transport-only]
 `konklav-api` MUST hold only transport types and what clients need to read
@@ -20,11 +20,13 @@ schema, so that API documents are generated from the types the server
 actually uses.
 
 r[item.api.document]
-The server MUST generate the control-plane surface's API document from its
-routes and `konklav-api`'s types, and the copy committed at
-`items/server/openapi/control-plane.json` MUST match what the code generates.
-The document is shipped in the repository, not served by the control
-listener.
+The server MUST generate an API document for each surface from its handlers
+and their types: `konklav-api`'s for the control-plane and relying surfaces,
+the server's own for the subject-facing surface. The copies committed at
+`items/server/openapi/control-plane.json`, `relying.json` and `subject.json`
+MUST match what the code generates, and each document MUST name exactly the
+methods and paths its surface serves under `/v1`. The documents are shipped
+in the repository, not served by any listener.
 
 r[item.api.capabilities]
 Every operation in the control-plane API document MUST name the capability
@@ -33,6 +35,6 @@ list that guards the route. The batch operation, which any operator may
 send since each of its operations is guarded on its own, MUST NOT name one.
 
 r[item.api.responses]
-The server's tests MUST check the control-plane responses they receive against
-the committed API document, failing on a body that doesn't match the
+The server's tests MUST check the responses they receive from every surface
+against the committed API documents, failing on a body that doesn't match the
 operation's schema for its status or on a status the document doesn't list.

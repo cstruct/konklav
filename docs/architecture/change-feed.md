@@ -42,16 +42,8 @@ Other relying endpoints:
 
 ## Event payloads
 
-| Kind | Payload |
-|---|---|
-| `session.changed` | `{ session, subject, version, revoked, expires_at }` |
-| `entitlements.changed` | `{ subjects: [..] }` or `{ all: true }`, plus an optional `tenant` |
-| `tenant.changed` | `{ tenant, parent, state, created }` |
-| `signing_keys.changed` | `{ kids: [..] }` |
-| `delivery.requested` | `{ channel, recipient, purpose, subject?, material, expires_at, locale_hint? }` |
-| `subject.erased` | `{ subject, erased_at }` (see [erasure](erasure.md)) |
-
-Every event also carries `cursor`, `kind` and `created_at`.
+[Change-feed events](../reference/events.md) lists every kind with its
+payload and who may read it.
 
 ## Delivery requests
 

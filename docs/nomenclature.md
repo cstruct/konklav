@@ -33,7 +33,7 @@ Terms are introduced in dependency order: each definition only uses terms define
 - `API document`
   - The OpenAPI description of a surface, generated from the server's routes and transport types and committed next to the server.
   - It describes one release: a client generated from it is supported against a server of the same version only.
-  - Only the control-plane surface has one so far.
+  - Every surface has one, covering its `/v1` endpoints.
 
 - `control-plane client`
   - A library that calls the control-plane surface on an operator's or automation's behalf, such as the Python package `konklav-control-plane`.
@@ -461,9 +461,12 @@ Terms are introduced in dependency order: each definition only uses terms define
     - `scope.changed`
     - `signing_keys.changed`
     - `delivery.requested`
+    - `subject.erased`
     - `metadata.changed`
     - `invite.redeemed`
     - `access_request.changed`
+    - `subject.changed`
+    - `break_glass.used`
 
 - `outbox`
   - The database table where events are written and kept for a retention period.
