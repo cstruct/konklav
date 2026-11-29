@@ -154,6 +154,9 @@ see [`items/login`](items/login/README.md).
 
 ## Where next
 
+- **Your first relying system:** [the guide](docs/guides/first-integration.md)
+  carries on from the quickstart: a tenant, a role and a person, and a
+  Python relying system whose decision changes when the role is taken away.
 - **Vocabulary:** [`docs/nomenclature.md`](docs/nomenclature.md) defines
   subjects, tenants, memberships, roles, entitlement sets and the rest.
   Konklav's docs and APIs use these terms precisely.
