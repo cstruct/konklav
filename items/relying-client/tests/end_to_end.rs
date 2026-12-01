@@ -1007,3 +1007,80 @@ async fn decides_for_a_subject_without_a_token() {
         Decision::Allow { .. }
     ));
 }
+
+// r[verify authz.api.role-holders]
+// r[verify authz.api.role-holders.capability]
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_the_holders_of_a_role_in_a_tenant_it_serves() {
+    let world = world().await;
+    let tenant = world.tenant.to_string();
+
+    // Not serving the tenant yet.
+    let refused = world.client.role_holders(&tenant, "reader").await;
+    assert!(
+        matches!(refused, Err(Error::Status { status: 403, .. })),
+        "{refused:?}"
+    );
+
+    // The service principal serves the tenant through a membership holding
+    // the tenant capability.
+    world
+        .server
+        .control(
+            Method::PUT,
+            &format!("/v1/tenants/{tenant}/roles/lister"),
+            json!({"policies": [{"action": "konklav:tenant:holders", "effect": "allow"}]}),
+        )
+        .await;
+    let membership = uuid::Uuid::now_v7();
+    world
+        .server
+        .control(
+            Method::PUT,
+            &format!("/v1/memberships/{membership}"),
+            json!({"subject": world.service, "tenant": tenant}),
+        )
+        .await;
+    world
+        .server
+        .control(
+            Method::POST,
+            &format!("/v1/memberships/{membership}/assignments"),
+            json!({"role": "lister"}),
+        )
+        .await;
+
+    let human: konklav_core::SubjectId = world.human.parse().unwrap();
+    assert_eq!(
+        world.client.role_holders(&tenant, "reader").await.unwrap(),
+        vec![human]
+    );
+    let service: konklav_core::SubjectId = world.service.parse().unwrap();
+    assert_eq!(
+        world.client.role_holders(&tenant, "lister").await.unwrap(),
+        vec![service]
+    );
+
+    // A role the tenant doesn't have, and one no path can name.
+    for role in ["nonesuch", ".."] {
+        let missing = world.client.role_holders(&tenant, role).await;
+        assert!(
+            matches!(missing, Err(Error::Status { status: 404, .. })),
+            "{role}: {missing:?}"
+        );
+    }
+
+    // A disabled holder is no longer listed.
+    world
+        .server
+        .control(
+            Method::POST,
+            &format!("/v1/subjects/{}/disable", world.human),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        world.client.role_holders(&tenant, "reader").await.unwrap(),
+        vec![]
+    );
+}

@@ -77,6 +77,7 @@ The Konklav server binary. It serves the subject-facing, relying and control-pla
   - `/.well-known/jwks.json`
   - `/v1/entitlements/{subject}[/{tenant}]`
   - `/v1/check`, which decides from current state, session validity included
+  - `/v1/role-holders/{tenant}/{role}?after=&limit=`, the subjects holding one of a tenant's roles, for a service principal holding the tenant capability `konklav:tenant:holders` there
   - `/v1/erased-subjects?since=&after=&limit=`, the erased subjects in the order they were erased, for catching up on `subject.erased` events the feed no longer holds
   - `/v1/registered-scopes/{kind}/{id}`, a registered scope with its containing scopes
   - `/v1/session-states/{id}`, a session's current state, as `session.changed` carries it

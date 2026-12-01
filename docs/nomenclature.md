@@ -365,6 +365,10 @@ Terms are introduced in dependency order: each definition only uses terms define
   - Its grants apply regardless of which tenant a session targets.
   - This is how operator-level actions are granted, including control-plane capabilities.
 
+- `role holder`
+  - A subject that holds a role in its tenant now: an active subject whose active membership of the active tenant has an assignment of the role that isn't at a scope, or, for a global role, a global assignment of it.
+  - Konklav has no groups or delegation of roles. Assignments a claim mapping makes from an identity provider's groups make holders like any other assignment; shares grant actions, never roles.
+
 - `control-plane capability`
   - A built-in action in the `konklav:` namespace that governs Konklav's own control-plane operations.
   - Examples: creating tenants, revoking sessions, impersonating subjects.
@@ -372,9 +376,10 @@ Terms are introduced in dependency order: each definition only uses terms define
 
 - `tenant capability`
   - A built-in action in the `konklav:` namespace that, unlike a control-plane capability, is granted through tenant roles and holds in that tenant.
-  - There are two:
+  - There are three:
     - `konklav:tenant:invite`, which lets a member of the tenant make link-only invites into it on the subject-facing surface, giving only roles they hold there.
     - `konklav:tenant:admit`, which lets a member of the tenant approve or deny access requests to it on the subject-facing surface, giving only roles they hold there.
+    - `konklav:tenant:holders`, which lets a service principal list the `role holders` of the tenant's roles on the relying surface, for a relying system serving that tenant.
 
 - `built-in role`
   - A global role that Konklav defines and ships, granting a fixed set of control-plane capabilities.

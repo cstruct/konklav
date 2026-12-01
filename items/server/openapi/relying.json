@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "1.11.1"
+    "version": "1.12.0"
   },
   "paths": {
     "/v1/check": {
@@ -375,6 +375,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RegisteredScope"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/role-holders/{tenant}/{role}": {
+      "get": {
+        "tags": [
+          "roles"
+        ],
+        "summary": "Lists a role's holders.",
+        "description": "The subjects that hold the role in its tenant now, by subject id: active\nsubjects whose active membership of the active tenant has an assignment\nof the role that isn't at a scope. A global role is named in `root`, and\nits holders have a global assignment of it. Needs\n`konklav:tenant:holders` in the tenant, or globally.",
+        "operationId": "role_holders",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "description": "A tenant id, a tenant key or `root`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "description": "The key of one of the tenant's roles",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The `next` of the previous page.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, from 1 to 1000; 100 by default.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleHolderPage"
                 }
               }
             }
@@ -1195,6 +1265,32 @@
             },
             "description": "Accepted token kinds; `tenant` only when absent.",
             "uniqueItems": true
+          }
+        }
+      },
+      "RoleHolderPage": {
+        "type": "object",
+        "description": "The subjects holding a role in its tenant now, by subject id.",
+        "required": [
+          "subjects"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "Pass as `after` for the next page; absent on the last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
           }
         }
       },

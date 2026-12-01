@@ -74,7 +74,7 @@ pub use registered_scopes::{
 };
 pub use relying::{
     CheckRequest, CheckResponse, ErasedSubject, ErasedSubjectPage, ErasedSubjectQuery, EventPage,
-    EventQuery,
+    EventQuery, RoleHolderPage, RoleHolderQuery,
 };
 pub use roles::{Deleted, PutRole, Role};
 pub use sessions::{

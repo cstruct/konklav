@@ -267,6 +267,7 @@ request and response schema.
 | `GET` | `/v1/entitlements/{subject}/{tenant}` | A subject's entitlement set in a tenant. | service principal |
 | `POST` | `/v1/check` | Decides a check from current state, including whether the token's session is still valid. | service principal |
 | `GET` | `/v1/registered-scopes/{kind}/{id}` | A registered scope's tenant, state and containing scopes. | service principal |
+| `GET` | `/v1/role-holders/{tenant}/{role}` | The subjects holding one of the tenant's roles now, by subject id (`after`, `limit`): active subjects whose active membership has an assignment of the role that isn't at a scope, or, in `root`, a global assignment of a global role. An unknown tenant is refused like one the caller may not list in; an unknown role is `NOT_FOUND`. | service principal holding the tenant capability `konklav:tenant:holders` there, or globally |
 | `GET` | `/v1/erased-subjects` | The erased subjects in the order they were erased (`since`, `after`, `limit`), for catching up on `subject.erased` events the feed no longer holds. | service principal |
 
 ### Change feed
