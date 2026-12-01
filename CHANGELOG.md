@@ -6,6 +6,8 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-01
+
 ### Added
 
 - Reference documentation in [`docs/reference/`](docs/reference/README.md): every configuration setting, HTTP endpoint, change-feed event, error code and environment variable. And this changelog.
@@ -290,7 +292,8 @@ First release of Konklav, a standalone identity and access service on PostgreSQL
 
 The `v1` tag holds an earlier prototype backed by Feldera, which is not documented here.
 
-[Unreleased]: https://github.com/cstruct/konklav/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/cstruct/konklav/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/cstruct/konklav/releases/tag/v1.12.0
 [1.11.1]: https://github.com/cstruct/konklav/releases/tag/v1.11.1
 [1.10.1]: https://github.com/cstruct/konklav/releases/tag/v1.10.1
 [1.10.0]: https://github.com/cstruct/konklav/releases/tag/v1.10.0
