@@ -15,6 +15,11 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - An API document for the relying surface, `items/server/openapi/relying.json`, like the control plane's: every relying endpoint with its request and response schemas, for generating clients. Its transport types (`CheckRequest`, `CheckResponse`, `ErasedSubjectPage`, `EventPage` and their parts) are now in `konklav-api`.
 - An API document for the subject-facing surface, `items/server/openapi/subject.json`: every `/v1` endpoint with its request and response schemas, cookies and redirects included, and the deprecated `/v1/oauth2/login-requests/…` aliases marked deprecated.
 - `subject.changed` and `break_glass.used` are now listed among the feed's event kinds in the spec. Both were already emitted.
+- Listing who holds a role from a relying system: `GET /v1/role-holders/{tenant}/{role}` on the relying surface, and `role_holders(tenant, role)` in the Rust (`konklav-relying-client`) and Python (`konklav-relying`) relying clients. It answers with the subject ids, paged, of the active subjects whose active membership of the tenant has an assignment of the role that isn't at a scope, so ended memberships and disabled or erased subjects are left out; global roles are named in `root`. The service principal needs the new tenant capability `konklav:tenant:holders` in that tenant, through its membership there, or globally through a global role.
+
+### Upgrading
+
+- New migration: `add_tenant_holders_capability`.
 
 ### Fixed
 

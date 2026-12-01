@@ -1,6 +1,6 @@
-//! The relying surface's authorization endpoints: entitlement sets and the
-//! central check API, and the list of erased subjects. Callers authenticate
-//! as service principals.
+//! The relying surface's authorization endpoints: entitlement sets, the
+//! central check API, the holders of a role, and the list of erased
+//! subjects. Callers authenticate as service principals.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -8,21 +8,21 @@ use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
 use konklav_api::{
     CheckRequest, CheckResponse, ErasedSubject, ErasedSubjectPage, ErasedSubjectQuery,
-    RegisteredScope,
+    RegisteredScope, RoleHolderPage, RoleHolderQuery,
 };
 use konklav_authz::Scope;
 use konklav_authz::{Decision, EntitlementSet, evaluate_with_route_authority};
 use konklav_core::{SubjectId, TenantId};
-use konklav_store::registered_scopes;
 use konklav_store::sessions::Stage;
 use konklav_store::subjects::{self, SubjectKind};
 use konklav_store::{Connection, StoreError, compile_input};
+use konklav_store::{registered_scopes, roles};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::error::{ApiError, ApiJson, ErrorCode};
 use crate::subject_api::{authenticate, verify_access_token_for};
-use crate::{AppState, transport};
+use crate::{AppState, capabilities, transport};
 
 /// The relying surface's `/v1` routes: authorization and the change feed,
 /// with the `OpenAPI`
@@ -37,6 +37,7 @@ fn authorization() -> OpenApiRouter<AppState> {
         .routes(routes!(tenant_entitlements))
         .routes(routes!(check))
         .routes(routes!(registered_scope))
+        .routes(routes!(role_holders))
         .routes(routes!(erased_subjects))
 }
 
@@ -207,6 +208,72 @@ async fn registered_scope(
     require_service(&state, &mut conn, &headers).await?;
     let scope = registered_scopes::get(&mut conn, &Scope { kind, id }).await?;
     Ok(Json(transport::registered_scope(scope)))
+}
+
+/// The tenant `tenant` names, when the calling service principal holds
+/// `konklav:tenant:holders` tenant-wide there, or globally. A tenant that
+/// doesn't exist is refused as one the caller may not list in.
+// r[impl authz.api.role-holders.capability]
+// r[impl authz.tenant-capability]
+async fn holder_lister(
+    conn: &mut Connection,
+    caller: SubjectId,
+    tenant: &str,
+) -> Result<TenantId, ApiError> {
+    let refused = || {
+        ApiError::new(
+            ErrorCode::Forbidden,
+            "listing role holders in this tenant needs `konklav:tenant:holders` there",
+        )
+    };
+    let tenant = crate::tenant_refs::resolve(conn, tenant)
+        .await?
+        .ok_or_else(refused)?;
+    let entitlements = compile_input::load(conn, caller, Some(tenant))
+        .await?
+        .compile();
+    if entitlements.tenant.contains(capabilities::TENANT_HOLDERS)
+        || entitlements.global.contains(capabilities::TENANT_HOLDERS)
+    {
+        Ok(tenant)
+    } else {
+        Err(refused())
+    }
+}
+
+/// Lists a role's holders.
+///
+/// The subjects that hold the role in its tenant now, by subject id: active
+/// subjects whose active membership of the active tenant has an assignment
+/// of the role that isn't at a scope. A global role is named in `root`, and
+/// its holders have a global assignment of it. Needs
+/// `konklav:tenant:holders` in the tenant, or globally.
+#[utoipa::path(get, path = "/role-holders/{tenant}/{role}", operation_id = "role_holders", tag = "roles",
+    params(
+        ("tenant" = String, Path, description = "A tenant id, a tenant key or `root`"),
+        ("role" = String, Path, description = "The key of one of the tenant's roles"),
+        RoleHolderQuery,
+    ),
+    responses((status = 200, body = RoleHolderPage)))]
+async fn role_holders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((tenant, role)): Path<(String, String)>,
+    Query(query): Query<RoleHolderQuery>,
+) -> Result<Json<RoleHolderPage>, ApiError> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 1000);
+    let mut conn = state.pool.get().await?;
+    let caller = require_service(&state, &mut conn, &headers).await?;
+    let tenant = holder_lister(&mut conn, caller, &tenant).await?;
+    let role = match roles::get(&mut conn, tenant, &role).await {
+        Err(StoreError::NotFound) => return Err(ApiError::not_found("role")),
+        other => other?,
+    };
+    let subjects = roles::holders(&mut conn, &role, query.after, limit).await?;
+    let next = (i64::try_from(subjects.len()) == Ok(limit))
+        .then(|| subjects.last().copied())
+        .flatten();
+    Ok(Json(RoleHolderPage { subjects, next }))
 }
 
 /// Lists erased subjects.

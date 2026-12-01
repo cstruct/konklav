@@ -116,16 +116,19 @@ Control-plane capabilities MUST only be grantable through global
 assignments.
 
 r[authz.tenant-capability]
-`konklav:tenant:invite` and `konklav:tenant:admit` MUST be tenant
-capabilities: built-in actions in the `konklav:` namespace that, unlike a
-control-plane capability, MAY be granted through tenant roles, and hold in
-the tenant whose membership they are assigned to, or in every tenant when
-granted through a global role. `konklav:tenant:invite` lets a subject make
-invites into the tenant on the subject-facing surface
+`konklav:tenant:invite`, `konklav:tenant:admit` and `konklav:tenant:holders`
+MUST be tenant capabilities: built-in actions in the `konklav:` namespace
+that, unlike a control-plane capability, MAY be granted through tenant
+roles, and hold in the tenant whose membership they are assigned to, or in
+every tenant when granted through a global role. `konklav:tenant:invite`
+lets a subject make invites into the tenant on the subject-facing surface
 (`authn.invite.tenant`); `konklav:tenant:admit` lets a subject decide access
-requests to it there (`membership.access-request.tenant`). Writing or
-assigning a role that names either MUST require `konklav:control:all`, as
-for a control-plane capability (`authz.control-plane.escalation`).
+requests to it there (`membership.access-request.tenant`);
+`konklav:tenant:holders` lets a service principal list the holders of the
+tenant's roles on the relying surface (`authz.api.role-holders.capability`).
+Writing or assigning a role that names any of them MUST require
+`konklav:control:all`, as for a control-plane capability
+(`authz.control-plane.escalation`).
 
 r[authz.control-plane.escalation]
 Granting or withdrawing control-plane capabilities (writing or deleting a
@@ -408,6 +411,22 @@ access-token audience.
 r[authz.api.check-equivalence]
 For the same state, the check API and local evaluation by the relying core
 MUST reach the same decision.
+
+r[authz.api.role-holders]
+The relying surface MUST list the holders of a role in its tenant: the
+subjects that hold it there now, by subject id only, each once, in pages of
+at most 1000 ordered by subject id. A subject holds a tenant's role when it
+is active, its membership of the tenant is active, the tenant is active, and
+the membership has an assignment of the role that isn't at a scope,
+whatever made the assignment (including a claim mapping). A subject holds a
+global role, named in the root tenant, when it is active and has a global
+assignment of the role. Disabled and erased subjects MUST NOT be listed.
+
+r[authz.api.role-holders.capability]
+Listing the holders of a tenant's roles MUST require a service principal
+that holds `konklav:tenant:holders` tenant-wide in that tenant, or globally.
+A tenant the caller may not list in and a tenant that doesn't exist MUST be
+refused alike, so the refusal doesn't reveal which tenants exist.
 
 r[authz.decision.tenant-facts]
 An operation MAY require tenant facts as `tenant_facts`, an object mapping

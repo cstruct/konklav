@@ -77,6 +77,7 @@ Every public method and property of `RelyingClient`. The `async` ones are awaite
 | `decide_typed`, `decide_request_typed`, `decide_for_subject_typed`, `decide_accepted_typed`, `verify_typed`, `verify_request_typed` | The same, returning a `Decision` or an `AccessToken` ([Typed results](#typed-results)). |
 | `entitlements(subject, tenant)` | The entitlement set of a subject in a tenant, or its global set when `tenant` is `None`. From the cache when it can, else from `/v1/entitlements`. |
 | `events(after, kinds=None, limit=100)` | A page of the change feed after a cursor: `{"events": [...], "next": cursor, "reset": bool}`. For consumers that keep their own cursor, such as a delivery worker. |
+| `role_holders(tenant, role)` | The subject ids that hold one of the tenant's roles now (a tenant id, key or `root`), every page read. Needs the tenant capability `konklav:tenant:holders` there, or globally. |
 | `erased_subjects(since=None)` | Every subject erased at or after `since` (Unix seconds), or ever, as `Erased`. |
 | `await_cursor(cursor, timeout=5.0) -> bool` | Wait until the client reflects every change up to `cursor`; `False` on timeout. |
 

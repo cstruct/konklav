@@ -555,6 +555,44 @@ def test_erasures_reach_the_handler_and_the_list_catches_up() -> None:
     asyncio.run(scenario())
 
 
+def test_role_holders_are_read_page_by_page() -> None:
+    async def scenario() -> None:
+        holders = [str(uuid.uuid4()) for _ in range(3)]
+        asked: list[str] = []
+
+        def konklav(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/v1/login/secret-key":
+                return httpx.Response(200, json={"access_token": "service", "expires_in": 900})
+            asked.append(request.url.raw_path.decode())
+            if request.url.path != "/v1/role-holders/acme/finance approver":
+                return httpx.Response(404, json={"code": "NOT_FOUND"})
+            after = request.url.params.get("after")
+            rest = holders if after is None else holders[holders.index(after) + 1 :]
+            page = rest[:2]
+            return httpx.Response(200, json={"subjects": page, "next": page[-1] if len(rest) > 2 else None})
+
+        client = RelyingClient(
+            relying_url="http://konklav",
+            subject_url="http://konklav",
+            key_id="key",
+            secret="secret",
+            issuer=ISSUER,
+            audience=AUDIENCE,
+            http=httpx.AsyncClient(transport=httpx.MockTransport(konklav)),
+        )
+        assert await client.role_holders("acme", "finance approver") == holders
+        assert asked == [
+            "/v1/role-holders/acme/finance%20approver?limit=1000",
+            f"/v1/role-holders/acme/finance%20approver?limit=1000&after={holders[1]}",
+        ]
+        for tenant, role in [("acme", "nonesuch"), ("acme", ".."), ("", "approver")]:
+            with pytest.raises(KonklavError, match="404"):
+                await client.role_holders(tenant, role)
+        assert len(asked) == 3, "unnameable tenants and roles aren't asked for"
+
+    asyncio.run(scenario())
+
+
 # httpx resolves dot segments, so the scope `document/..` was asked for at
 # `/v1/registered-scopes/`.
 # r[verify item.py.path-segments]

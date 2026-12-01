@@ -558,3 +558,53 @@ pub async fn managed_assignments_of(
         .map(to_assignment)
         .collect())
 }
+
+/// The holders of `role` in its tenant, by subject id from just after
+/// `after`, at most `limit`: the active subjects with an assignment of it
+/// that isn't at a scope, through their active membership of the active
+/// tenant, or directly for a global role. A subject holding the role
+/// through several assignments is listed once.
+// r[impl authz.api.role-holders]
+pub async fn holders(
+    conn: &mut AsyncPgConnection,
+    role: &Role,
+    after: Option<SubjectId>,
+    limit: i64,
+) -> StoreResult<Vec<SubjectId>> {
+    use crate::schema::{membership, subject, tenant};
+    let after = after.map_or(uuid::Uuid::nil(), uuid::Uuid::from);
+    let ids: Vec<uuid::Uuid> = if role.tenant_id == crate::tenants::ROOT {
+        role_assignment::table
+            .inner_join(subject::table)
+            .filter(role_assignment::role_id.eq(role.id))
+            .filter(role_assignment::scope_kind.is_null())
+            .filter(subject::state.eq("active"))
+            .filter(subject::id.gt(after))
+            .select(subject::id)
+            .distinct()
+            .order(subject::id.asc())
+            .limit(limit)
+            .load(conn)
+            .await?
+    } else {
+        role_assignment::table
+            .inner_join(
+                membership::table
+                    .inner_join(subject::table)
+                    .inner_join(tenant::table),
+            )
+            .filter(role_assignment::role_id.eq(role.id))
+            .filter(role_assignment::scope_kind.is_null())
+            .filter(membership::state.eq("active"))
+            .filter(tenant::state.eq("active"))
+            .filter(subject::state.eq("active"))
+            .filter(subject::id.gt(after))
+            .select(subject::id)
+            .distinct()
+            .order(subject::id.asc())
+            .limit(limit)
+            .load(conn)
+            .await?
+    };
+    Ok(ids.into_iter().map(SubjectId::from).collect())
+}

@@ -1,5 +1,5 @@
-//! The relying surface's requests and responses: the check API, erased
-//! subjects and the change feed's pages.
+//! The relying surface's requests and responses: the check API, role
+//! holders, erased subjects and the change feed's pages.
 
 use konklav_authz::{Decision, Requirements, RouteAuthority};
 use konklav_core::{Cursor, SubjectId};
@@ -59,6 +59,24 @@ pub struct ErasedSubjectPage {
     pub subjects: Vec<ErasedSubject>,
     /// Pass as `after`, with the same `since`, for the next page; absent on
     /// the last.
+    pub next: Option<SubjectId>,
+}
+
+/// A page of `GET /v1/role-holders/{tenant}/{role}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RoleHolderQuery {
+    /// The `next` of the previous page.
+    pub after: Option<SubjectId>,
+    /// At most this many, from 1 to 1000; 100 by default.
+    pub limit: Option<i64>,
+}
+
+/// The subjects holding a role in its tenant now, by subject id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct RoleHolderPage {
+    pub subjects: Vec<SubjectId>,
+    /// Pass as `after` for the next page; absent on the last.
     pub next: Option<SubjectId>,
 }
 

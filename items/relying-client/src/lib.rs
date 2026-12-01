@@ -19,6 +19,8 @@
 //!   yields each erased subject as the feed reports it, and says when some
 //!   may have been missed; [`RelyingClient::erased_subjects`] reads the
 //!   erased subjects from Konklav to catch up.
+//! - It lists who holds a role in a tenant ([`RelyingClient::role_holders`]),
+//!   for a relying system that has to reach everyone holding it.
 //!
 //! [`rate_limit::RateLimit`] enforces rate limits, through Redis with the
 //! `redis` feature and in memory always. [`pacing`] and [`fake_ids`] keep a
@@ -244,6 +246,16 @@ fn registered_scope_path(kind: &str, id: &str) -> Option<String> {
     ))
 }
 
+/// Where Konklav lists the holders of `role` in `tenant`, if a path can
+/// name them.
+fn role_holders_path(tenant: &str, role: &str) -> Option<String> {
+    Some(format!(
+        "/v1/role-holders/{}/{}",
+        path_segment(tenant)?,
+        path_segment(role)?
+    ))
+}
+
 /// The current time in Unix milliseconds.
 fn now() -> u64 {
     SystemTime::now()
@@ -270,6 +282,13 @@ struct Inner {
 #[derive(Clone)]
 pub struct RelyingClient {
     inner: Arc<Inner>,
+}
+
+/// One page of `/v1/role-holders/{tenant}/{role}`.
+#[derive(Deserialize)]
+struct HolderPage {
+    subjects: Vec<SubjectId>,
+    next: Option<SubjectId>,
 }
 
 /// One page of `/v1/erased-subjects`.
@@ -394,6 +413,42 @@ impl RelyingClient {
             match page.next {
                 Some(next) => after = Some(next),
                 None => return Ok(erased),
+            }
+        }
+    }
+
+    /// The subjects that hold `role` in `tenant` now (a tenant id, a tenant
+    /// key, or `root` for a global role), ordered by subject id: active
+    /// subjects whose active membership of the active tenant has an
+    /// assignment of the role that isn't at a scope, or a global assignment
+    /// of a global role. Disabled and erased subjects are left out.
+    ///
+    /// The service principal needs `konklav:tenant:holders` in the tenant,
+    /// through its membership there, or globally; Konklav answers 403
+    /// otherwise, and for a tenant that doesn't exist, and 404 for a role
+    /// the tenant doesn't have, as this does for a tenant or role no path
+    /// can name. Reads every page.
+    pub async fn role_holders(&self, tenant: &str, role: &str) -> Result<Vec<SubjectId>, Error> {
+        let Some(base) = role_holders_path(tenant, role) else {
+            return Err(Error::Status {
+                status: 404,
+                body: "no path can name this tenant and role".to_owned(),
+            });
+        };
+        let mut holders = Vec::new();
+        let mut after: Option<SubjectId> = None;
+        loop {
+            let path = format!(
+                "{base}?limit=1000{}",
+                after
+                    .map(|after| format!("&after={after}"))
+                    .unwrap_or_default()
+            );
+            let page: HolderPage = checked(self.get(&path).await?).await?.json().await?;
+            holders.extend(page.subjects);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => return Ok(holders),
             }
         }
     }

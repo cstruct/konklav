@@ -221,6 +221,17 @@ def _registered_scope_path(kind: str, id: str) -> str | None:
     return f"/v1/registered-scopes/{urllib.parse.quote(kind, safe='')}/{urllib.parse.quote(id, safe='')}"
 
 
+def _role_holders_path(tenant: str, role: str) -> str | None:
+    """
+    Where Konklav lists the holders of `role` in `tenant`, each one escaped
+    path segment; `None` when a path can't name them, as for
+    `_registered_scope_path`.
+    """
+    if any(segment in ("", ".", "..") for segment in (tenant, role)):
+        return None
+    return f"/v1/role-holders/{urllib.parse.quote(tenant, safe='')}/{urllib.parse.quote(role, safe='')}"
+
+
 def _token_of(authorization: str) -> str:
     """The token after the scheme, for the check API."""
     return authorization.partition(" ")[2].strip()
@@ -643,6 +654,33 @@ class RelyingClient:
             after = page.get("next")
             if after is None:
                 return erased
+
+    async def role_holders(self, tenant: str, role: str) -> list[str]:
+        """
+        The subject ids that hold `role` in `tenant` now (a tenant id, a
+        tenant key, or `root` for a global role), in order: active subjects
+        whose active membership of the active tenant has an assignment of
+        the role that isn't at a scope, or a global assignment of a global
+        role. Disabled and erased subjects are left out.
+
+        The service principal needs `konklav:tenant:holders` in the tenant,
+        through its membership there, or globally. Raises `KonklavError`
+        when Konklav refuses (403, also for a tenant that doesn't exist) or
+        the tenant has no such role (404), as it does for a tenant or role
+        no path can name. Reads every page.
+        """
+        path = _role_holders_path(tenant, role)
+        if path is None:
+            raise KonklavError("konklav answered 404: no path can name this tenant and role")
+        holders: list[str] = []
+        after: str | None = None
+        while True:
+            query = "?limit=1000" if after is None else f"?limit=1000&after={after}"
+            page = _checked(await self._get(f"{path}{query}")).json()
+            holders.extend(str(subject) for subject in page["subjects"])
+            after = page.get("next")
+            if after is None:
+                return holders
 
     async def await_cursor(self, cursor: int, timeout: float = 5.0) -> bool:
         """Wait until this client reflects every change up to `cursor`."""
