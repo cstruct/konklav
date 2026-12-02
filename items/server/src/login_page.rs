@@ -49,6 +49,8 @@ pub fn available() -> bool {
 pub struct LoginPage {
     pub title: String,
     pub passkeys: bool,
+    /// Whether the page offers password reset links.
+    pub password_reset: bool,
     /// Identity providers to offer, in configuration order.
     pub identity_providers: Vec<ProviderLink>,
     /// The page's own URL, which identity providers return to.
@@ -132,6 +134,7 @@ impl LoginPage {
         Ok(Some(Self {
             title,
             passkeys,
+            password_reset: page.password_reset,
             identity_providers,
             return_to,
         }))

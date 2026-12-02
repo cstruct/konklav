@@ -194,6 +194,33 @@ impl Session {
         Ok(written.value)
     }
 
+    /// The login page's link that redeems a link-only invite's `token`,
+    /// `{url}/login/#invite=<token>`, or `None` when the server doesn't
+    /// serve the login page (or can't be asked). The token goes in the
+    /// fragment, which browsers never send to a server.
+    ///
+    /// # Errors
+    ///
+    /// A usage error when the profile's URL can't be joined with the
+    /// page's path.
+    // r[impl item.cli.invite-link]
+    pub async fn invite_link(&self, token: &str) -> Result<Option<String>> {
+        let context = self.context();
+        let config = context.url(Surface::Subject, "/login/config.json")?;
+        let served = context
+            .http()
+            .get(config)
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success());
+        if !served {
+            return Ok(None);
+        }
+        let mut page = context.url(Surface::Subject, "/login/")?;
+        page.set_fragment(Some(&format!("invite={token}")));
+        Ok(Some(page.into()))
+    }
+
     /// # Errors
     ///
     /// See [`Session::call`].

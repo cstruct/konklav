@@ -30,7 +30,7 @@ Out of scope:
 - Typed commands:
   - `tenants list|get|create|suspend|activate`
   - `subjects list|get|create|disable|enable`
-  - `invites list|get|create|revoke`
+  - `invites list|get|create|revoke`; a link-only invite is printed as its link to the login page when the server serves it (`item.cli.invite-link`)
   - `roles list|get|put|delete`
   - `assignments list|add|remove`
   - `sessions list|get|revoke`
@@ -98,7 +98,7 @@ Every `list` that pages takes `--before ID` (continue after this id, the `next` 
 | `subjects create` | `--kind human\|service` (required) |
 | `invites list` | `--tenant TENANT` (only invites to it), `--before`, `--limit` |
 | `invites get\|revoke` | `INVITE` |
-| `invites create` | `--email ADDRESS` (without it, a link whose token is printed once), `--tenant TENANT`, `--role KEY` (repeat for more), `--expires-in-hours N` (default `72`) |
+| `invites create` | `--email ADDRESS`, or `--link` (the default without `--email`) for a link-only invite whose link to the login page, or token when the server serves none, is printed once; `--sign-up` (a newcomer may sign up with the link), `--public-metadata JSON`, `--metadata JSON`, `--tenant TENANT`, `--role KEY` (repeat for more), `--expires-in-hours N` (default `72`) |
 | `roles list` | `TENANT` |
 | `roles get\|delete` | `TENANT KEY` |
 | `roles put` | `TENANT KEY`, `-d`, `--data JSON` (required: inline, `@file` or `@-`) |
@@ -140,6 +140,7 @@ konklav login --url https://id.example
 konklav whoami
 konklav tenants create --key acme-north
 konklav invites create --email ada@example.com --tenant acme-north --role member
+konklav invites create --link --sign-up --tenant acme-north --role member
 konklav explain 0193a2f1-7c1e-7000-8000-000000000000 docs:read --tenant acme-north
 konklav api GET /v1/catalog
 ```

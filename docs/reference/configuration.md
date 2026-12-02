@@ -191,6 +191,7 @@ reads as no section. See [`items/login`](../../items/login/README.md).
 |---|---|---|---|
 | `enabled` | bool | true | |
 | `title` | string | `Sign in` | The page's heading and title. |
+| `password_reset` | bool | false | Offer password reset links on the page. Turn it on only where a relying system delivers `reset_password` challenges, linking to `{issuer}/login/#reset=<token>`. |
 
 ### `native_handoff` (optional)
 

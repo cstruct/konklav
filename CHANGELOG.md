@@ -6,6 +6,15 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-02
+
+### Added
+
+- The login page sets up authenticator apps: signed in without a login request, a person adds a TOTP factor, confirming their password or a passkey first when the sign-in is over ten minutes old.
+- The login page resets passwords when `login_page.password_reset` is on: it asks for a reset link and sets the new password from `{issuer}/login/#reset=<token>`. Turn it on only where a relying system delivers `reset_password` challenges as links there.
+- The login page redeems invites from `{issuer}/login/#invite=<token>`: a link-only invite signed in, by signing in, or by signing up where the invite allows it, and an emailed invite with the password of its address.
+- `konklav invites create --link` makes a link-only invite and prints its link to the login page, or its token when the server serves no login page; `--json` adds it as `link`. `--sign-up`, `--public-metadata` and `--metadata` set the invite's fields.
+
 ## [1.12.0] - 2026-12-01
 
 ### Added
@@ -292,7 +301,8 @@ First release of Konklav, a standalone identity and access service on PostgreSQL
 
 The `v1` tag holds an earlier prototype backed by Feldera, which is not documented here.
 
-[Unreleased]: https://github.com/cstruct/konklav/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/cstruct/konklav/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/cstruct/konklav/releases/tag/v1.13.0
 [1.12.0]: https://github.com/cstruct/konklav/releases/tag/v1.12.0
 [1.11.1]: https://github.com/cstruct/konklav/releases/tag/v1.11.1
 [1.10.1]: https://github.com/cstruct/konklav/releases/tag/v1.10.1

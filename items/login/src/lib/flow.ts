@@ -121,3 +121,92 @@ export function afterNoAccess(request: LoginRequest, accessRequests: boolean): S
 export function needsConfirmation(request: LoginRequest | null, confirmed: boolean): boolean {
   return isNative(request) && !confirmed;
 }
+
+/** What `POST /v1/invites/preview` answers. */
+export interface InvitePreview {
+  state: "pending" | "redeemed";
+  expires_at: string;
+  link_only: boolean;
+  sign_up?: boolean;
+  public_metadata: Record<string, unknown>;
+}
+
+/** How the page offers to redeem an invite. */
+export type InviteStep =
+  /** Unknown, expired, revoked or used: the page doesn't say which. */
+  | { kind: "unusable" }
+  /** A link-only invite, someone signed in: redeem it as them. */
+  | { kind: "confirm" }
+  /** A link-only invite, nobody signed in: sign in (or sign up) first. */
+  | { kind: "sign-in"; signUp: boolean }
+  /** An emailed invite: the password of its address, new or existing. */
+  | { kind: "password" };
+
+/**
+ * How to redeem the invite a link names, from its preview (`null` when the
+ * preview failed) and whether someone is signed in.
+ */
+// r[impl oidc.provider.login-page.invites]
+export function inviteStep(preview: InvitePreview | null, signedIn: boolean): InviteStep {
+  if (!preview || preview.state !== "pending") return { kind: "unusable" };
+  if (!preview.link_only) return { kind: "password" };
+  if (signedIn) return { kind: "confirm" };
+  return { kind: "sign-in", signUp: preview.sign_up === true };
+}
+
+/** A message for a failed redemption, by Konklav's error code. */
+export function inviteError(code: string | undefined, signingUp: boolean, fallback: string): string {
+  switch (code) {
+    case "CONFLICT":
+      return signingUp
+        ? "There's already an account with that email address. Sign in instead."
+        : "You're already a member there through another invite.";
+    case "INVALID_CREDENTIALS":
+      return signingUp
+        ? "This invite has expired or was already used."
+        : "That password isn't right, or this invite has expired or was already used.";
+    default:
+      return signInError(code, fallback);
+  }
+}
+
+/** A message for a failed password reset, by Konklav's error code. */
+export function resetError(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case "INVALID_CREDENTIALS":
+      return "This reset link has expired or was already used. Ask for a new one.";
+    case "INVALID_REQUEST":
+      return fallback;
+    default:
+      return signInError(code, fallback);
+  }
+}
+
+/** The page's shortest password, as Konklav's own check. */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/**
+ * Why a new password can't be used, before asking Konklav: too short, or
+ * not typed the same twice. `null` when it can.
+ */
+export function newPasswordProblem(password: string, repeated: string): string | null {
+  if ([...password].length < MIN_PASSWORD_LENGTH)
+    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (password !== repeated) return "The passwords don't match.";
+  return null;
+}
+
+/**
+ * How long ago a session may have authenticated to change its factors:
+ * Konklav allows ten minutes, less a margin for the time the person takes.
+ */
+const RECENT_AUTH_SECONDS = 10 * 60 - 60;
+
+/**
+ * Whether to step up before setting up a factor: the session's last
+ * authentication (`auth_time`, Unix seconds) is too old, or unknown.
+ */
+// r[impl oidc.provider.login-page.totp]
+export function needsStepUp(authTime: number | undefined, now: number): boolean {
+  return authTime === undefined || now - authTime > RECENT_AUTH_SECONDS;
+}

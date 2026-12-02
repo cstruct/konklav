@@ -4,10 +4,16 @@ import {
   accessRequestPath,
   afterNoAccess,
   afterRefusedAccept,
+  inviteError,
+  inviteStep,
   needsConfirmation,
+  needsStepUp,
+  newPasswordProblem,
+  resetError,
   shouldRestore,
   start,
   tenantToEnter,
+  type InvitePreview,
 } from "./flow";
 import { path, requestId, requester, type LoginRequest } from "./login-request";
 import { apiBase } from "./api";
@@ -149,5 +155,74 @@ describe("path", () => {
     expect(path("0193a2f1-7c1e-7000-8000-000000000000")).toBe(
       "/login-requests/0193a2f1-7c1e-7000-8000-000000000000",
     );
+  });
+});
+
+const preview = (extra: Partial<InvitePreview> = {}): InvitePreview => ({
+  state: "pending",
+  expires_at: "2026-12-31T00:00:00Z",
+  link_only: true,
+  sign_up: false,
+  public_metadata: {},
+  ...extra,
+});
+
+// r[verify oidc.provider.login-page.invites]
+describe("inviteStep", () => {
+  it("can't redeem an invite whose preview failed, or one already used", () => {
+    expect(inviteStep(null, false)).toEqual({ kind: "unusable" });
+    expect(inviteStep(preview({ state: "redeemed" }), true)).toEqual({ kind: "unusable" });
+  });
+  it("redeems a link-only invite as whoever is signed in, after asking", () => {
+    expect(inviteStep(preview(), true)).toEqual({ kind: "confirm" });
+  });
+  it("signs in first otherwise, offering to sign up when the invite allows", () => {
+    expect(inviteStep(preview(), false)).toEqual({ kind: "sign-in", signUp: false });
+    expect(inviteStep(preview({ sign_up: true }), false)).toEqual({ kind: "sign-in", signUp: true });
+  });
+  it("redeems an emailed invite with a password, signed in or not", () => {
+    expect(inviteStep(preview({ link_only: false }), false)).toEqual({ kind: "password" });
+    expect(inviteStep(preview({ link_only: false }), true)).toEqual({ kind: "password" });
+  });
+});
+
+describe("inviteError", () => {
+  it("tells a newcomer whose address has an account to sign in", () => {
+    expect(inviteError("CONFLICT", true, "x")).toMatch(/Sign in instead/);
+  });
+  it("doesn't tell an expired invite from a wrong password", () => {
+    expect(inviteError("INVALID_CREDENTIALS", false, "x")).toMatch(/password isn't right, or this invite/);
+  });
+});
+
+// r[verify oidc.provider.login-page.password-reset]
+describe("resetError", () => {
+  it("asks for a new link when the token is spent", () => {
+    expect(resetError("INVALID_CREDENTIALS", "x")).toMatch(/Ask for a new one/);
+  });
+  it("passes Konklav's own reason for a refused password", () => {
+    expect(resetError("INVALID_REQUEST", "passwords need at least 8 characters")).toBe(
+      "passwords need at least 8 characters",
+    );
+  });
+});
+
+describe("newPasswordProblem", () => {
+  it("wants eight characters, typed the same twice", () => {
+    expect(newPasswordProblem("short", "short")).toMatch(/at least 8/);
+    expect(newPasswordProblem("long enough", "long enougj")).toMatch(/don't match/);
+    expect(newPasswordProblem("long enough", "long enough")).toBeNull();
+  });
+});
+
+// r[verify oidc.provider.login-page.totp]
+describe("needsStepUp", () => {
+  const now = 1_800_000_000;
+  it("steps up when the sign-in is old or its time unknown", () => {
+    expect(needsStepUp(undefined, now)).toBe(true);
+    expect(needsStepUp(now - 10 * 60, now)).toBe(true);
+  });
+  it("doesn't for a recent sign-in", () => {
+    expect(needsStepUp(now - 60, now)).toBe(false);
   });
 });

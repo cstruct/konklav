@@ -262,6 +262,37 @@ and let them withdraw a pending one, sign in as someone else, or refuse the
 request with `access_denied`. With `prompt=none` it MUST show nothing and
 refuse the request with `login_required`.
 
+r[oidc.provider.login-page.link-tokens]
+The login page MUST take the tokens of the links it handles from its
+address's fragment only (`#reset=<token>`, `#invite=<token>`), which
+browsers don't send to servers, and MUST remove them from the address and
+the tab's history before it calls Konklav with them.
+
+r[oidc.provider.login-page.password-reset]
+When the deployment configures it, the login page MUST offer to send a
+password reset link (`authn.reset-password`) and MUST show the same answer
+whatever the address, so it reveals nothing about which accounts exist.
+Opened with a reset link, it MUST let the person choose a new password and
+then sign in. Without the configuration it MUST NOT offer a reset link.
+
+r[oidc.provider.login-page.totp]
+A person signed in on the login page without a login request MUST be able
+to set up an authenticator app (a `totp` MFA factor): the page MUST show
+the factor's seed as text and as its `otpauth://` link, and activate the
+factor only with a code from it. When the session authenticated too long ago to change
+factors (`authn.mfa.management`), the page MUST ask the person to prove
+their password or a passkey again (step-up) first.
+
+r[oidc.provider.login-page.invites]
+Opened with an invite link, the login page MUST preview the invite
+(`authn.invite.preview`) and offer to redeem it: a link-only invite signed
+in, after signing in, or by signing up when the invite lets a newcomer do
+so (`authn.invite.bearer`, `authn.invite.sign-up`), completing MFA before
+redeeming when the account requires it (`authn.invite.mfa-first`); an
+emailed invite with the password of its address (`authn.invite.redeem`).
+An invite that can't be redeemed MUST be shown as expired or used, without
+saying which.
+
 r[oidc.provider.id-token]
 ID tokens MUST carry `iss`, `sub` (the subject id), `aud` (the client id),
 `exp`, `iat`, `auth_time`, `nonce` when one was sent, `amr`, `acr` and

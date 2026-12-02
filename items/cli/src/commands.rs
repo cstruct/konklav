@@ -106,8 +106,24 @@ pub enum Invites {
     Create {
         /// Send the invite to this address; without it, the invite is a
         /// link, whose token is printed once.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "link")]
         email: Option<String>,
+        /// Make a link-only invite (the default without `--email`): nothing
+        /// is sent, and its link, or its token when the server serves no
+        /// login page, is printed once for you to share.
+        #[arg(long)]
+        link: bool,
+        /// Let someone without an account sign up when redeeming the link.
+        #[arg(long, conflicts_with = "email")]
+        sign_up: bool,
+        /// What the invite's preview shows to whoever holds the link, as a
+        /// JSON object, `@file` or `@-`.
+        #[arg(long, value_name = "JSON")]
+        public_metadata: Option<String>,
+        /// Metadata for the relying system, as a JSON object, `@file` or
+        /// `@-`.
+        #[arg(long, value_name = "JSON")]
+        metadata: Option<String>,
         /// The tenant it gives a membership in (an id, a key or `root`).
         #[arg(long)]
         tenant: Option<String>,
@@ -536,10 +552,22 @@ pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Res
         }
         Invites::Create {
             email,
+            link: _,
+            sign_up,
+            public_metadata,
+            metadata,
             tenant,
             roles,
             expires_in_hours,
         } => {
+            let object = |data: Option<String>, what: &str| -> Result<Value> {
+                let value = data.as_deref().map_or_else(|| Ok(json!({})), read_json)?;
+                if value.is_object() {
+                    Ok(value)
+                } else {
+                    Err(Error::usage(format!("{what} must be a JSON object")))
+                }
+            };
             let created = session
                 .create_invite(&CreateInvite {
                     id: None,
@@ -549,24 +577,36 @@ pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Res
                     facts: json!({}),
                     membership: None,
                     expires_in_hours,
-                    metadata: json!({}),
-                    public_metadata: json!({}),
-                    sign_up: false,
+                    metadata: object(metadata, "--metadata")?,
+                    public_metadata: object(public_metadata, "--public-metadata")?,
+                    sign_up,
                 })
                 .await?;
-            // The token is the invite: shown once, as the one thing the
-            // operator must pass on.
-            show(json, &created, |v| match v["token"].as_str() {
-                Some(token) => format!(
-                    "Created invite {}, until {}.\nIts token, shown only now: {token}",
+            let mut result =
+                serde_json::to_value(&created).map_err(|e| Error::local(e.to_string()))?;
+            if let Some(token) = &created.token
+                && let Some(link) = session.invite_link(token).await?
+            {
+                result["link"] = Value::String(link);
+            }
+            // The link (or token) is the invite: shown once, as the one
+            // thing the operator must pass on.
+            show(json, &result, |v| {
+                let created = format!(
+                    "{} invite {}, until {}.",
+                    if v["token"].is_string() {
+                        "Created"
+                    } else {
+                        "Sent"
+                    },
                     cell(&v["invite_id"]),
                     cell(&v["expires_at"])
-                ),
-                None => format!(
-                    "Sent invite {}, until {}.",
-                    cell(&v["invite_id"]),
-                    cell(&v["expires_at"])
-                ),
+                );
+                match (v["link"].as_str(), v["token"].as_str()) {
+                    (Some(link), _) => format!("{created}\nIts link, shown only now: {link}"),
+                    (None, Some(token)) => format!("{created}\nIts token, shown only now: {token}"),
+                    (None, None) => created,
+                }
             })?;
         }
         Invites::Revoke { invite } => {

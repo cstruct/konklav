@@ -91,7 +91,7 @@ export class Konklav {
 }
 
 /** The claims of an access token the page shows; it never verifies them. */
-export function claimsOf(token: string): { sub?: string; tid?: string; exp?: number } {
+export function claimsOf(token: string): { sub?: string; tid?: string; exp?: number; auth_time?: number } {
   try {
     const payload = token.split(".")[1] ?? "";
     const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
