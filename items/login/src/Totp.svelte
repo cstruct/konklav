@@ -118,7 +118,7 @@
         throw e;
       }
       code = "";
-      onDone("Your authenticator app is set up. You'll be asked for a code from it when you sign in.");
+      onDone("Your authenticator app is set up. Use a code from it whenever you're asked for a second factor.");
     });
   }
 
@@ -159,7 +159,7 @@
       You have {apps === 1 ? "an authenticator app" : `${apps} authenticator apps`} set up already. You can add another,
       such as one on a second device.
     {:else}
-      An app such as 1Password, Google Authenticator or Authy gives you codes that prove it's you when you sign in.
+      An app such as 1Password, Google Authenticator or Authy gives you codes that prove it's you when a second factor is asked for.
     {/if}
   </p>
   <div class="stack">

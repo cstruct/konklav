@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { linkFrom, withoutFragment } from "./links";
 
-const TOKEN = "Qm9vdHN0cmFwLXRva2VuLXRoYXQtaXMtbG9uZy1lbm91Z2g";
+// As Konklav makes them: the challenge id, a dot, and the secret.
+const TOKEN = "01a235e8-00a6-7038-bea3-7cc979c97e58.y4Vc8UUObE4EW1xvriS40botNv1UcSbzA7OxWku7Abw";
 
 // r[verify oidc.provider.login-page.link-tokens]
 describe("linkFrom", () => {
@@ -19,6 +20,7 @@ describe("linkFrom", () => {
   it("refuses what isn't a token", () => {
     expect(linkFrom("#invite=short")).toBeNull();
     expect(linkFrom(`#invite=${TOKEN}%3Cscript%3E`)).toBeNull();
+    expect(linkFrom("#invite=y4Vc8UUObE4EW1xvriS40botNv1UcSbzA7OxWku7Abw")).toBeNull();
   });
 });
 

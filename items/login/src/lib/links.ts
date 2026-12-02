@@ -7,8 +7,11 @@
 /** What the address's fragment asks the page to do. */
 export type Link = { kind: "reset"; token: string } | { kind: "invite"; token: string };
 
-/** A token is base64url or hex in practice; anything else isn't one. */
-const TOKEN = /^[A-Za-z0-9_-]{16,512}$/;
+/**
+ * A challenge token as Konklav makes them, `<challenge id>.<secret>`: a
+ * UUID, a dot, and base64url. Anything else isn't one.
+ */
+const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{16,512}$/;
 
 /** The link in `hash` (`location.hash`), or `null` for none or a malformed one. */
 // r[impl oidc.provider.login-page.link-tokens]
