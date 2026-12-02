@@ -392,6 +392,11 @@ config_tree! {
             /// The page's heading and title, such as the organization's
             /// name. Defaults to `Sign in`.
             pub title: Option<String>,
+            /// Offer password reset links. Turn it on only where a relying
+            /// system delivers `reset_password` challenges, as links to
+            /// `{issuer}/login/#reset=<token>`.
+            #[facet(default)]
+            pub password_reset: bool,
         }>,
         /// The native login hand-off: native apps on a subject's computer,
         /// such as the operator CLI, sign in through the login application

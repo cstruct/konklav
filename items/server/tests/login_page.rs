@@ -29,6 +29,7 @@ fn page() -> LoginPage {
     LoginPage {
         title: "Example Corp".into(),
         passkeys: false,
+        password_reset: false,
         identity_providers: vec![ProviderLink {
             id: "ops".into(),
             name: "Ops directory".into(),
@@ -151,6 +152,7 @@ async fn the_page_learns_what_it_offers_from_its_config() {
         json!({
             "title": "Example Corp",
             "passkeys": false,
+            "password_reset": false,
             "identity_providers": [{"id": "ops", "name": "Ops directory"}],
             "return_to": "https://auth.example/login/",
             "access_requests": false,

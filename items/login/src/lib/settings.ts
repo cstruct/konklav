@@ -19,6 +19,9 @@ export interface Settings {
   return_to: string | null;
   /** Whether someone who isn't a member of the tenant a client asks for may request access. */
   access_requests: boolean;
+  /** Whether to offer password reset links, which the deployment delivers. */
+  // r[impl oidc.provider.login-page.password-reset]
+  password_reset: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -27,6 +30,7 @@ export const DEFAULTS: Settings = {
   identity_providers: [],
   return_to: null,
   access_requests: false,
+  password_reset: false,
 };
 
 export async function load(page: URL): Promise<Settings> {

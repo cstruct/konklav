@@ -66,6 +66,9 @@ oidc_provider {
 login_page {
     enabled true
     title "Konklav (dev)"
+    // Nothing delivers here: read the reset link's token from the
+    // `delivery.requested` event and open /login/#reset=<token>.
+    password_reset true
 }
 
 // `konklav login` signs in through the login page.

@@ -687,3 +687,65 @@ async fn typed_commands_manage_the_control_plane() {
         "batched"
     );
 }
+
+fn link_invite() -> konklav_api::CreateInvite {
+    konklav_api::CreateInvite {
+        id: None,
+        email: None,
+        tenant: None,
+        roles: Vec::new(),
+        facts: json!({}),
+        membership: None,
+        expires_in_hours: 1,
+        metadata: json!({}),
+        public_metadata: json!({}),
+        sign_up: true,
+    }
+}
+
+// r[verify item.cli.invite-link]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_invite_links_to_the_login_page_where_the_server_serves_it() {
+    let (app, base) = TestApp::serving(|auth, base| {
+        auth.login_page = Some(konklav_server::login_page::LoginPage {
+            title: "Sign in".into(),
+            passkeys: false,
+            password_reset: false,
+            identity_providers: Vec::new(),
+            return_to: konklav_server::login_page::LoginPage::url(base),
+        });
+    })
+    .await;
+    operator(&app).await;
+    let store = Arc::new(MemoryStore::default());
+    let mut session = password_login(&base, &store).await;
+    let created = session.create_invite(&link_invite()).await.unwrap();
+    let token = created.token.unwrap();
+    let link = session.invite_link(&token).await.unwrap();
+    assert_eq!(link, Some(format!("{base}/login/#invite={token}")));
+
+    // The link redeems the invite, as the login page would: here, by
+    // signing a newcomer up.
+    let preview = app
+        .send(
+            Method::POST,
+            "/v1/invites/preview",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(preview.status, StatusCode::OK, "{:?}", preview.body);
+    assert_eq!(preview.body["sign_up"], true);
+}
+
+// r[verify item.cli.invite-link]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_invite_is_only_a_token_without_the_login_page() {
+    let (app, base) = TestApp::serving(|_, _| {}).await;
+    operator(&app).await;
+    let store = Arc::new(MemoryStore::default());
+    let mut session = password_login(&base, &store).await;
+    let created = session.create_invite(&link_invite()).await.unwrap();
+    let link = session.invite_link(&created.token.unwrap()).await.unwrap();
+    assert_eq!(link, None);
+}

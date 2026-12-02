@@ -2,7 +2,9 @@
   // The login page. Konklav sends the browser here with
   // `?login_request=<id>` when an OIDC client or a native app on this
   // computer starts a sign-in; opened without one, it shows who is signed
-  // in.
+  // in, and lets them set up an authenticator app. It also handles two
+  // links, with their tokens in the fragment: `#reset=<token>` sets a new
+  // password, and `#invite=<token>` redeems an invite.
   //
   // Nothing secret goes to web storage: the refresh token is Konklav's
   // HttpOnly cookie, the access token lives in `konklav` only, and the DPoP
@@ -12,9 +14,13 @@
 
   import Account from "./Account.svelte";
   import Confirm from "./Confirm.svelte";
+  import InviteConfirm from "./InviteConfirm.svelte";
   import Mfa from "./Mfa.svelte";
+  import NewPassword from "./NewPassword.svelte";
   import RequestAccess from "./RequestAccess.svelte";
+  import ResetStart from "./ResetStart.svelte";
   import SignIn from "./SignIn.svelte";
+  import Totp from "./Totp.svelte";
   import { Konklav, KonklavError, apiBase, claimsOf, type Tokens } from "./lib/api";
   import { thumbprint } from "./lib/dpop";
   import {
@@ -23,14 +29,20 @@
     afterNoAccess,
     afterRefusedAccept,
     federationError,
+    inviteError,
+    inviteStep,
     needsConfirmation,
+    resetError,
     shouldRestore,
     signInError,
     start,
     tenantToEnter,
     type AccessRequest,
+    type InvitePreview,
+    type InviteStep,
     type Start,
   } from "./lib/flow";
+  import { linkFrom, recallInvite, rememberInvite, withoutFragment } from "./lib/links";
   import {
     path,
     recallAfterReturn,
@@ -45,9 +57,14 @@
   type View =
     | { kind: "loading" }
     | { kind: "message"; text: string }
-    | { kind: "sign-in"; message?: string }
+    | { kind: "sign-in"; message?: string; notice?: string }
     | { kind: "mfa" }
-    | { kind: "account" }
+    | { kind: "account"; notice?: string }
+    | { kind: "totp" }
+    | { kind: "reset-start"; sent: boolean; message?: string }
+    | { kind: "reset"; message?: string }
+    | { kind: "invite"; step: Exclude<InviteStep, { kind: "sign-in" }>; message?: string }
+    | { kind: "sign-up"; message?: string }
     | { kind: "confirm" }
     | { kind: "no-access"; tenant: string; access: AccessRequest | null; message?: string }
     | { kind: "leaving" };
@@ -62,6 +79,14 @@
   let id: string | null = null;
   /** Whether the person agreed to a native app's request. */
   let confirmed = false;
+  /** A password reset link's token, from `#reset=`. */
+  let resetToken: string | null = null;
+  /** An invite link's token, from `#invite=`, until the invite is redeemed. */
+  let inviteToken: string | null = $state(null);
+  /** Whether the invite lets a newcomer sign up. */
+  let inviteSignUp = $state(false);
+  /** Whether signing in already redeemed the invite, before MFA. */
+  let inviteRedeemed = false;
 
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -128,6 +153,19 @@
     }
   }
 
+  /**
+   * Signed in with a full session: redeems the invite a link named, unless
+   * signing in redeemed it already, then on to the client, if any.
+   */
+  async function proceed() {
+    if (!inviteToken) return accept();
+    if (!inviteRedeemed) await konklav.call("POST", "/invites/redeem", { token: inviteToken });
+    inviteToken = null;
+    inviteRedeemed = false;
+    if (id && request) return accept();
+    view = { kind: "account", notice: "You've accepted the invite." };
+  }
+
   /** After a credential succeeded: MFA if it needs more, else on to the client. */
   async function signedIn(tokens: Tokens) {
     if (tokens.token_kind === "partial") {
@@ -135,10 +173,33 @@
       return;
     }
     try {
-      await accept();
+      await proceed();
     } catch (error) {
       if (error instanceof NoAccess) return noAccess(error);
+      if (inviteToken) {
+        const code = error instanceof KonklavError ? error.code : undefined;
+        view = { kind: "invite", step: { kind: "confirm" }, message: inviteError(code, false, message(error)) };
+        return;
+      }
       view = { kind: "sign-in", message: message(error) };
+    }
+  }
+
+  /** Shows the invite a link named, as it can be redeemed. */
+  async function showInvite(signedIn: boolean) {
+    let preview: InvitePreview | null = null;
+    try {
+      preview = await konklav.call<InvitePreview>("POST", "/invites/preview", { token: inviteToken });
+    } catch {
+      // Unknown, expired, revoked or used up, which the page doesn't tell apart.
+    }
+    const step = inviteStep(preview, signedIn);
+    if (step.kind === "sign-in") {
+      inviteSignUp = step.signUp;
+      view = { kind: "sign-in" };
+    } else {
+      if (step.kind === "unusable") inviteToken = null;
+      view = { kind: "invite", step };
     }
   }
 
@@ -199,7 +260,8 @@
       await work();
     } catch (error) {
       const code = error instanceof KonklavError ? error.code : undefined;
-      view = { kind: "sign-in", message: signInError(code, message(error)) };
+      const text = inviteToken ? inviteError(code, false, message(error)) : signInError(code, message(error));
+      view = { kind: "sign-in", message: text };
     } finally {
       busy = false;
     }
@@ -207,6 +269,18 @@
 
   const password = (identifier: string, secret: string) =>
     attempt(async () => {
+      if (inviteToken) {
+        // Signing in with the invite redeems it, unless the account requires
+        // MFA: then it is redeemed once MFA is done.
+        const tokens = await konklav.tokens("POST", "/invites/redeem", {
+          token: inviteToken,
+          identifier,
+          password: secret,
+          client: "browser",
+        });
+        inviteRedeemed = tokens.token_kind !== "partial";
+        return signedIn(tokens);
+      }
       const tokens = await konklav.tokens("POST", "/login/password", {
         identifier,
         password: secret,
@@ -232,6 +306,7 @@
   const provider = (chosen: IdentityProvider) =>
     attempt(async () => {
       rememberForReturn(id);
+      rememberInvite(inviteToken);
       const query = new URLSearchParams();
       if (settings.return_to) query.set("return_to", settings.return_to);
       // A navigation can't carry a proof, so the session is bound by thumbprint.
@@ -261,12 +336,92 @@
     } finally {
       konklav.accessToken = null;
       busy = false;
-      view = { kind: "sign-in" };
+    }
+    if (inviteToken) await showInvite(false);
+    else view = { kind: "sign-in" };
+  }
+
+  /** Runs `work`, showing what went wrong with `fail`. */
+  async function busyWith(work: () => Promise<void>, fail: (code: string | undefined, text: string) => void) {
+    busy = true;
+    try {
+      await work();
+    } catch (error) {
+      fail(error instanceof KonklavError ? error.code : undefined, message(error));
+    } finally {
+      busy = false;
     }
   }
 
+  const sendReset = (identifier: string) =>
+    busyWith(
+      async () => {
+        await konklav.call("POST", "/password-reset/start", { identifier });
+        view = { kind: "reset-start", sent: true };
+      },
+      (code, text) => (view = { kind: "reset-start", sent: false, message: signInError(code, text) }),
+    );
+
+  const completeReset = (secret: string) =>
+    busyWith(
+      async () => {
+        await konklav.call("POST", "/password-reset/complete", { token: resetToken, password: secret });
+        resetToken = null;
+        // The reset ended every session of the account.
+        konklav.accessToken = null;
+        view = { kind: "sign-in", notice: "Your password has been changed. Sign in with the new one." };
+      },
+      (code, text) => (view = { kind: "reset", message: resetError(code, text) }),
+    );
+
+  /** An emailed invite, redeemed with the password of its address. */
+  const redeemEmailed = (secret: string) =>
+    busyWith(
+      async () => {
+        // Redeemed signed out: an emailed invite proves its address, not a session.
+        konklav.accessToken = null;
+        const tokens = await konklav.tokens("POST", "/invites/redeem", {
+          token: inviteToken,
+          password: secret,
+          client: "browser",
+        });
+        inviteRedeemed = true;
+        await signedIn(tokens);
+      },
+      (code, text) =>
+        (view = { kind: "invite", step: { kind: "password" }, message: inviteError(code, false, text) }),
+    );
+
+  /** A newcomer signs up with an invite that lets them. */
+  const signUp = (secret: string, identifier: string) =>
+    busyWith(
+      async () => {
+        const tokens = await konklav.tokens("POST", "/invites/redeem", {
+          token: inviteToken,
+          identifier,
+          password: secret,
+          sign_up: true,
+          client: "browser",
+        });
+        inviteRedeemed = true;
+        await signedIn(tokens);
+      },
+      (code, text) => (view = { kind: "sign-up", message: inviteError(code, true, text) }),
+    );
+
+  const acceptInvite = () =>
+    busyWith(
+      () => proceed(),
+      (code, text) => (view = { kind: "invite", step: { kind: "confirm" }, message: inviteError(code, false, text) }),
+    );
+
   async function main() {
     const loading = load(page);
+    // Read the link's token, then drop it from the address and history.
+    const link = linkFrom(page.hash);
+    if (page.hash) history.replaceState(null, "", withoutFragment(page));
+    if (link?.kind === "reset") resetToken = link.token;
+    if (link?.kind === "invite") inviteToken = link.token;
     const found = requestId(page.search);
     id = found.id;
     // Back from an identity provider: `?signed_in=…` or `?error=…` on the
@@ -275,6 +430,7 @@
     const providerError = page.searchParams.get("error");
     if (signedInParam !== null || providerError !== null) {
       id ??= recallAfterReturn();
+      inviteToken ??= recallInvite();
       history.replaceState(null, "", `${page.pathname}${id ? `?login_request=${encodeURIComponent(id)}` : ""}`);
     }
     settings = await loading;
@@ -289,6 +445,10 @@
       }
     }
     if (expired) return follow({ kind: "expired" });
+    if (resetToken) {
+      view = { kind: "reset" };
+      return;
+    }
 
     if (providerError !== null) {
       view = { kind: "sign-in", message: federationError(providerError) };
@@ -302,6 +462,7 @@
     // A sign-in at the provider just now counts even with prompt=login,
     // which only rules out sessions from before the request.
     const restored = (shouldRestore(request) || signedInParam === "true") && (await konklav.restore()) !== null;
+    if (inviteToken) return showInvite(restored);
     await follow(start(request, false, restored));
   }
 
@@ -326,12 +487,70 @@
         {request}
         {busy}
         message={view.message}
+        notice={view.notice}
+        purpose={inviteToken ? "to accept your invite" : undefined}
         passkeys={settings.passkeys && passkeysSupported()}
         onPassword={password}
         onPasskey={passkey}
         onProvider={provider}
         onCancel={request ? cancel : undefined}
+        onForgot={settings.password_reset ? () => (view = { kind: "reset-start", sent: false }) : undefined}
+        onSignUp={inviteToken && inviteSignUp ? () => (view = { kind: "sign-up" }) : undefined}
       />
+    {:else if view.kind === "reset-start"}
+      <ResetStart
+        title={settings.title}
+        {busy}
+        sent={view.sent}
+        message={view.message}
+        onSend={sendReset}
+        onBack={() => (view = { kind: "sign-in" })}
+      />
+    {:else if view.kind === "reset"}
+      <NewPassword
+        title={settings.title}
+        intro="Choose a new password. This signs you out everywhere."
+        submit="Change password"
+        {busy}
+        message={view.message}
+        onSubmit={completeReset}
+      />
+    {:else if view.kind === "sign-up"}
+      <NewPassword
+        title={settings.title}
+        intro="Create an account to accept your invite."
+        identifier
+        submit="Create account"
+        {busy}
+        message={view.message}
+        onSubmit={signUp}
+        onBack={() => (view = { kind: "sign-in" })}
+        back="I have an account"
+      />
+    {:else if view.kind === "invite"}
+      {#if view.step.kind === "confirm"}
+        <InviteConfirm
+          title={settings.title}
+          token={konklav.accessToken ?? ""}
+          {busy}
+          message={view.message}
+          onAccept={acceptInvite}
+          onSwitch={signOut}
+        />
+      {:else if view.step.kind === "password"}
+        <NewPassword
+          title={settings.title}
+          intro="You've been invited. Choose a password for your account, or enter yours if you already have one."
+          once
+          submit="Accept invite"
+          {busy}
+          message={view.message}
+          onSubmit={redeemEmailed}
+        />
+      {:else}
+        <h1>{settings.title}</h1>
+        <p>This invite has expired or was already used. Ask whoever sent it for a new one.</p>
+      {/if}
     {:else if view.kind === "mfa"}
       <Mfa
         title={settings.title}
@@ -358,7 +577,21 @@
     {:else if view.kind === "confirm"}
       <Confirm title={settings.title} app={request?.app ?? ""} {busy} onAllow={allow} onCancel={cancel} />
     {:else if view.kind === "account"}
-      <Account title={settings.title} token={konklav.accessToken ?? ""} {busy} onSignOut={signOut} />
+      <Account
+        title={settings.title}
+        token={konklav.accessToken ?? ""}
+        {busy}
+        notice={view.notice}
+        onTotp={() => (view = { kind: "totp" })}
+        onSignOut={signOut}
+      />
+    {:else if view.kind === "totp"}
+      <Totp
+        title={settings.title}
+        {konklav}
+        passkeys={settings.passkeys && passkeysSupported()}
+        onDone={(notice) => (view = { kind: "account", notice })}
+      />
     {/if}
   </div>
 </main>

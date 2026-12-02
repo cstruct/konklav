@@ -55,3 +55,13 @@ Konklav.
 r[item.cli.json]
 Every command that prints a result MUST offer `--json`, which prints the
 result as JSON on standard output and nothing else there.
+
+## Invites
+
+r[item.cli.invite-link]
+When `konklav invites create` makes a link-only invite and the server serves
+the login page, the CLI MUST print the invite's link to it,
+`{url}/login/#invite=<token>`, with `url` the profile's subject-facing base
+URL, and with `--json` add it to the result as `link`. When the server
+doesn't serve the login page, it MUST print the token alone, as it would a
+link to nothing.

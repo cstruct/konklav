@@ -7,6 +7,7 @@
   --accent: #3b4ce0;
   --accent-text: #ffffff;
   --danger: #b42318;
+  --success: #067647;
   --focus: #3b4ce0;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -24,6 +25,7 @@
     --accent: #7c8cff;
     --accent-text: #0b0d12;
     --danger: #ff8a80;
+    --success: #6ce9a6;
     --focus: #7c8cff;
   }
 }
@@ -71,6 +73,21 @@ p {
 .error {
   color: var(--danger);
   font-size: 0.925rem;
+}
+
+.notice {
+  color: var(--success);
+  font-size: 0.925rem;
+}
+
+.secret {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+  user-select: all;
 }
 
 form {

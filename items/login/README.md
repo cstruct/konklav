@@ -30,19 +30,29 @@ without the deployment writing a login application of its own.
   - passkeys, when `passkeys` is configured
   - identity providers, OpenID providers and GitHub alike, one button
     each, with MFA afterwards when the provider requires local factors
-- Without a login request, showing who is signed in, and signing out, which
-  ends every client session started from that sign-in.
+- Without a login request, showing who is signed in, setting up an
+  authenticator app (a TOTP factor, after proving the password or a
+  passkey again when the sign-in is over ten minutes old), and signing
+  out, which ends every client session started from that sign-in.
+- Password reset, when `login_page.password_reset` is on: asking for a
+  reset link, and choosing a new password from one
+  (`/login/#reset=<token>`).
+- Invite links (`/login/#invite=<token>`), such as the operator CLI
+  prints: previewing the invite, then redeeming a link-only invite signed
+  in, by signing in (MFA included) or, where the invite allows, by signing
+  up; or an emailed invite with the password of its address.
 
 Out of scope:
 
 - Choosing a tenant when the request names none: Konklav has no endpoint
   that lists a subject's memberships, so the client's session gets none.
 - Deciding access requests: operators do that on the control plane.
-- Email-link and phone-code sign-in, and password reset: they need a
-  relying system that delivers challenges.
-- Registration, consent screens (clients are pre-consented) and
-  managing passkeys or MFA factors; the console does the latter for
-  operators.
+- Email-link and phone-code sign-in: they need a relying system that
+  delivers challenges. Password reset needs one too, which is why it is
+  off unless configured.
+- Registration outside invites, consent screens (clients are
+  pre-consented), managing passkeys, email-code factors and removing
+  factors; the console does the latter for operators.
 
 ## Public interface
 
@@ -52,8 +62,14 @@ Out of scope:
 - What the server serves under `/login/`: `index.html`, the hashed files in
   `assets/`, and `config.json`, which the server writes and the page reads
   on load (`src/lib/settings.ts`): the title, whether passkeys are
-  configured, the identity providers and the URL they return to, and
-  whether the server takes access requests.
+  configured, the identity providers and the URL they return to,
+  whether the server takes access requests, and whether to offer password
+  reset.
+- Links a relying system's delivery worker (or anyone) may send people to:
+  `{issuer}/login/#reset=<token>` for a `reset_password` delivery request,
+  and `{issuer}/login/#invite=<token>` for an invite. The token goes in the
+  fragment, which browsers never send to a server, and the page removes it
+  from the address before using it.
 - `src/lib/`, the logic apart from the components:
   - `api.ts`: calls to `/v1` with a DPoP proof each, Konklav's error
     envelope, and where `/v1` is relative to the page
@@ -64,9 +80,12 @@ Out of scope:
     requester's name, `prompt`, and keeping the id across an identity
     provider's round trip
   - `flow.ts`: what to do on load and after each step, without the DOM,
-    and the access-request calls
+    the access-request calls, and the decisions of the invite, reset and
+    authenticator-app views
+  - `links.ts`: the reset and invite tokens in the address's fragment,
+    and keeping an invite's across an identity provider's round trip
 - `src/*.svelte`: the views (`App`, `SignIn`, `Mfa`, `Confirm`, `RequestAccess`,
-  `Account`).
+  `Account`, `Totp`, `ResetStart`, `NewPassword`, `InviteConfirm`).
 
 ## Relationships
 
@@ -201,7 +220,8 @@ the calls the page makes.
   non-extractable DPoP key kept in IndexedDB. Only the login request's id
   goes to `sessionStorage`, while an identity provider has the browser; it
   is no secret, since only the browser that started a request can finish
-  it.
+  it. An invite's token goes there too, for that round trip only, and is
+  removed when the page reads it back.
 - The server sends a Content-Security-Policy allowing only the page's own
   scripts, styles and connections, forbids framing, and sends
   `Referrer-Policy: no-referrer`, since the address holds the login
@@ -211,7 +231,10 @@ the calls the page makes.
 
 - [`docs/spec/federation.md`](../../docs/spec/federation.md):
   `oidc.provider.login-page`, `oidc.provider.login-page.headers`,
-  `oidc.provider.login-page.storage`, and the hand-off rules it follows
+  `oidc.provider.login-page.storage`,
+  `oidc.provider.login-page.link-tokens`,
+  `oidc.provider.login-page.password-reset`,
+  `oidc.provider.login-page.totp`, `oidc.provider.login-page.invites`, and the hand-off rules it follows
   (`oidc.provider.login-handoff`, `oidc.provider.login-refusal`,
   `oidc.provider.prompt`).
 - [OIDC and federation](../../docs/architecture/oidc-and-federation.md#the-built-in-login-page).
