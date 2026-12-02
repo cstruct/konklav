@@ -134,6 +134,7 @@ diesel::table! {
         break_glass -> Bool,
         session_flags -> Array<Text>,
         metadata -> Jsonb,
+        mfa_setup_pending -> Bool,
     }
 }
 

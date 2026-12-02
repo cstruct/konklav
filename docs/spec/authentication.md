@@ -81,7 +81,31 @@ with support for several active decryption keys so they can be rotated.
 r[authn.mfa.partial-factors]
 A partial session MUST be able to list its subject's active MFA factors, so
 the client can offer one to complete login with. It MUST NOT see inactive
-factors or enroll, activate or remove any.
+factors or enroll, activate or remove any, except as `authn.mfa.setup`
+allows.
+
+r[authn.mfa.setup]
+A credential MAY await MFA setup: its subject has yet to set up the factors
+it requires. A partial session started with such a credential MUST be able
+to enroll a TOTP factor and to complete MFA with an inactive TOTP factor of
+its subject, which a valid code then activates, so that a person can set up
+their first factor while signing in. It MUST NOT be able to enroll an
+email-code factor, which would let whoever knows the password have codes
+sent to any address, nor remove a factor or do anything else a partial
+session can't. Once a session of the credential completes MFA, the
+credential MUST stop awaiting setup, so that afterwards its password alone
+can't add factors. A partial session of a credential that doesn't await
+setup MUST NOT enroll factors or complete MFA with an inactive one.
+
+r[authn.mfa.setup.control]
+An operator MUST be able to set how many MFA factors an active password
+credential requires (`credential.mfa-requirement`) and whether it awaits
+MFA setup (`authn.mfa.setup`), so that an account made without MFA can be
+made to require it and its person can set it up when next signing in, or
+one whose factors were lost can set up new ones. Changing it MUST NOT end
+the credential's sessions. Doing so for a subject assigned a global role
+naming a control-plane capability MUST require `konklav:control:all`
+(`authz.control-plane.escalation`).
 
 r[authn.mfa.attempts]
 TOTP verification MUST be limited per factor over several windows, counting
@@ -527,6 +551,32 @@ the relying system decides who it shares such a link with. When the
 identifier already belongs to a password credential, redeeming MUST fail
 as a typed conflict and leave the invite pending. An invite not made so
 MUST refuse `sign_up` as an invalid request.
+
+r[authn.invite.sign-up-mfa]
+An invite that lets a newcomer sign up MAY say how many MFA factors the
+password credential it creates requires (`credential.mfa-requirement`);
+none unless it says so. Any other invite MUST refuse a number other than
+none as an invalid request. Signing up with an invite that requires
+factors MUST create the credential requiring them and awaiting MFA setup
+(`authn.mfa.setup`), redeem the invite for the new subject as
+`authn.invite.sign-up` says, and start only the partial session a password
+login would: the new person sets up and proves their factors before their
+first full session. The subject is new, so redeeming the invite at sign-up
+attaches no one else's account (compare `authn.invite.mfa-first`).
+
+r[authn.invite.global-roles]
+An invite MAY name global roles (roles of the root tenant assigned to a subject, `authz.assignment.global`),
+with or without a tenant, which redeeming it MUST assign to the redeeming
+subject as global assignments, in the same transaction that consumes the
+invite, so that one link gives a newcomer the access global roles carry,
+such as the `groups` an OpenID provider's clients see. Creating such an
+invite MUST check that each role exists, and MUST require
+`konklav:control:all` for one whose policies, or whose template's, name a
+`konklav:` action, as assigning it directly would
+(`authz.control-plane.escalation`, `authz.tenant-capability`). An invite a
+tenant's member makes (`authn.invite.tenant`) MUST NOT name global roles.
+Listing and getting an invite MUST show them; its preview MUST NOT
+(`authn.invite.preview`).
 
 ### Invites a tenant's members make
 

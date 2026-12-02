@@ -73,6 +73,11 @@ pub struct Credential {
     pub kind: CredentialKind,
     pub identifier: String,
     pub mfa_factors_required: i16,
+    /// Whether its subject has yet to set up the MFA factors it requires:
+    /// until a session of it completes MFA, its partial sessions may
+    /// enroll a TOTP factor.
+    #[serde(default)]
+    pub mfa_setup_pending: bool,
     /// For secret keys.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slots: Option<SecretKeySlots>,
@@ -213,4 +218,14 @@ pub struct SessionFlags {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct BreakGlass {
     pub break_glass: bool,
+}
+
+/// How many MFA factors a password credential requires, and whether its
+/// subject has yet to set them up, which lets its partial sessions enroll a
+/// TOTP factor when next signing in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MfaRequirement {
+    pub mfa_factors_required: i16,
+    #[serde(default)]
+    pub mfa_setup_pending: bool,
 }

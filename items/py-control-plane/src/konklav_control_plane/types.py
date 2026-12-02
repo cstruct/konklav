@@ -551,6 +551,17 @@ type MembershipState = Literal['active', 'ended']
 type MfaFactorKind = Literal['totp', 'email_code']
 
 
+class MfaRequirement(TypedDict):
+    """
+    How many MFA factors a password credential requires, and whether its
+    subject has yet to set them up, which lets its partial sessions enroll a
+    TOTP factor when next signing in.
+    """
+
+    mfa_factors_required: int
+    mfa_setup_pending: NotRequired[bool]
+
+
 type OidcClientKind = Literal['confidential', 'public']
 
 
@@ -1042,6 +1053,12 @@ class WrittenCredential(TypedDict):
     the metadata only if no one else has since.
     """
     mfa_factors_required: int
+    mfa_setup_pending: NotRequired[bool]
+    """
+    Whether its subject has yet to set up the MFA factors it requires:
+    until a session of it completes MFA, its partial sessions may
+    enroll a TOTP factor.
+    """
     passkey: NotRequired[Passkey | None]
     replaces: CredentialId | None
     revoked_at: str | None
@@ -1079,6 +1096,10 @@ class WrittenInvite(TypedDict):
     The invited address, normalized; `null` for a link-only invite.
     """
     expires_at: str
+    global_roles: NotRequired[list[str]]
+    """
+    Global roles assigned to whoever redeems it.
+    """
     id: str
     invited_by: SubjectId | None
     membership: MembershipId | None
@@ -1090,6 +1111,11 @@ class WrittenInvite(TypedDict):
     """
     Changes whenever `metadata` does; send it as `If-Match` to patch
     the metadata only if no one else has since.
+    """
+    mfa_factors_required: NotRequired[int]
+    """
+    How many MFA factors the credential a newcomer signs up with
+    requires.
     """
     public_metadata: dict[str, Any]
     """
@@ -1482,6 +1508,12 @@ class CreateInvite(TypedDict):
     """
     Membership facts.
     """
+    global_roles: NotRequired[list[str]]
+    """
+    Global role keys (roles of `root`) to assign to whoever redeems it,
+    with or without a tenant. One that names a `konklav:` action needs
+    `konklav:control:all`.
+    """
     id: NotRequired[str | None]
     """
     The invite's id, chosen by the caller so that repeating the request
@@ -1492,6 +1524,13 @@ class CreateInvite(TypedDict):
     """
     An object, opaque to Konklav, delivered with the invite and handed
     over on redemption.
+    """
+    mfa_factors_required: NotRequired[int]
+    """
+    How many MFA factors the password credential a newcomer signs up
+    with requires; only with `sign_up`. With one or more, signing up
+    starts a partial session in which the newcomer sets up a TOTP
+    factor and proves it before their first full session.
     """
     public_metadata: NotRequired[dict[str, Any]]
     """
@@ -1557,6 +1596,12 @@ class Credential(TypedDict):
     the metadata only if no one else has since.
     """
     mfa_factors_required: int
+    mfa_setup_pending: NotRequired[bool]
+    """
+    Whether its subject has yet to set up the MFA factors it requires:
+    until a session of it completes MFA, its partial sessions may
+    enroll a TOTP factor.
+    """
     passkey: NotRequired[Passkey | None]
     replaces: CredentialId | None
     revoked_at: str | None
@@ -1760,6 +1805,10 @@ class Invite(TypedDict):
     The invited address, normalized; `null` for a link-only invite.
     """
     expires_at: str
+    global_roles: NotRequired[list[str]]
+    """
+    Global roles assigned to whoever redeems it.
+    """
     id: str
     invited_by: SubjectId | None
     membership: MembershipId | None
@@ -1771,6 +1820,11 @@ class Invite(TypedDict):
     """
     Changes whenever `metadata` does; send it as `If-Match` to patch
     the metadata only if no one else has since.
+    """
+    mfa_factors_required: NotRequired[int]
+    """
+    How many MFA factors the credential a newcomer signs up with
+    requires.
     """
     public_metadata: dict[str, Any]
     """

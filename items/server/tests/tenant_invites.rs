@@ -333,6 +333,16 @@ async fn sign_up_invite(app: &TestApp) -> (String, String) {
     let mine = tenant(app).await;
     let email = format!("{}@example.com", uuid::Uuid::now_v7());
     let (_, inviter) = member(app, &mine, &email, &["inviter", "viewer"]).await;
+    // r[verify authn.invite.global-roles]
+    let global = call(
+        app,
+        Method::POST,
+        &format!("/v1/tenants/{mine}/invites"),
+        &inviter,
+        Some(json!({"global_roles": ["konklav.admin"], "sign_up": true})),
+    )
+    .await;
+    assert_eq!(global.code(), "INVALID_REQUEST", "{:?}", global.body);
     let made = call(
         app,
         Method::POST,

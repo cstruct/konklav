@@ -210,3 +210,18 @@ const RECENT_AUTH_SECONDS = 10 * 60 - 60;
 export function needsStepUp(authTime: number | undefined, now: number): boolean {
   return authTime === undefined || now - authTime > RECENT_AUTH_SECONDS;
 }
+
+/**
+ * Whether completing MFA starts by setting up an authenticator app: the
+ * partial session's subject has no active factor to prove. Konklav allows
+ * it only while the credential awaits MFA setup, and refuses otherwise.
+ */
+// r[impl oidc.provider.login-page.mfa-setup]
+export function setsUpFactor(activeFactors: number): boolean {
+  return activeFactors === 0;
+}
+
+/** A TOTP seed in groups of four, easier to type. */
+export function groupedSecret(secret: string): string {
+  return secret.match(/.{1,4}/g)?.join(" ") ?? secret;
+}

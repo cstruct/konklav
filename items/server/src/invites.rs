@@ -102,6 +102,13 @@ struct InviteDetails {
     /// Left out when false, as `public_metadata` is when empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     sign_up: bool,
+    /// How many MFA factors a newcomer's credential requires; left out
+    /// when none, as `public_metadata` is when empty.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    mfa_factors_required: i16,
+    /// Global role keys; left out when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    global_roles: Vec<String>,
     /// Who made it; left out of the comparison of an idempotent repeat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     invited_by: Option<SubjectId>,
@@ -120,6 +127,11 @@ fn without_inviter(details: &serde_json::Value) -> serde_json::Value {
 
 fn empty_object() -> serde_json::Value {
     serde_json::json!({})
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &i16) -> bool {
+    *value == 0
 }
 
 fn is_empty_object(value: &serde_json::Value) -> bool {
@@ -164,15 +176,14 @@ async fn create_invite(
     limit: metadata::Limit,
     ApiJson(body): ApiJson<CreateInvite>,
 ) -> Result<(StatusCode, Json<Written<CreatedInvite>>), ApiError> {
-    create(db, limit, body, Inviter::Operator(operator.subject)).await
+    create(db, limit, body, Inviter::Operator(operator)).await
 }
 
 /// Who makes an invite.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Inviter {
-    /// An operator, with `konklav:invites:manage`; `None` for the bootstrap
-    /// token.
-    Operator(Option<SubjectId>),
+    /// An operator, with `konklav:invites:manage`.
+    Operator(Operator),
     /// A member of the invite's tenant, with `konklav:tenant:invite` there.
     Member(SubjectId),
 }
@@ -180,7 +191,7 @@ enum Inviter {
 impl Inviter {
     fn subject(self) -> Option<SubjectId> {
         match self {
-            Self::Operator(subject) => subject,
+            Self::Operator(operator) => operator.subject,
             Self::Member(subject) => Some(subject),
         }
     }
@@ -193,26 +204,7 @@ async fn create(
     inviter: Inviter,
 ) -> Result<(StatusCode, Json<Written<CreatedInvite>>), ApiError> {
     limit.check(&body.metadata)?;
-    // r[impl metadata.public]
-    check_public_metadata(&body.public_metadata)?;
-    if body
-        .email
-        .as_ref()
-        .is_some_and(|email| !email.contains('@'))
-    {
-        return Err(ApiError::invalid_request("email must be an email address"));
-    }
-    // r[impl authn.invite.sign-up]
-    if body.sign_up && body.email.is_some() {
-        return Err(ApiError::invalid_request(
-            "only a link-only invite can let a newcomer sign up",
-        ));
-    }
-    if (!body.roles.is_empty() || body.membership.is_some()) && body.tenant.is_none() {
-        return Err(ApiError::invalid_request(
-            "roles and memberships need a tenant",
-        ));
-    }
+    check_request(&body, inviter)?;
     let mut conn = db.get().await?;
     let tenant = stored_tenant(&mut conn, body.tenant.as_deref()).await?;
     let id = body.id.unwrap_or_else(uuid::Uuid::now_v7);
@@ -231,6 +223,8 @@ async fn create(
         membership: body.membership,
         public_metadata: body.public_metadata.clone(),
         sign_up: body.sign_up,
+        mfa_factors_required: body.mfa_factors_required,
+        global_roles: body.global_roles.clone(),
         invited_by: inviter.subject(),
     })
     .unwrap_or_default();
@@ -250,6 +244,9 @@ async fn create(
             }
             if let Some(reference) = &tenant {
                 check_roles(conn, reference, &body.roles, inviter).await?;
+            }
+            if let Inviter::Operator(operator) = inviter {
+                check_global_roles(conn, &body.global_roles, operator).await?;
             }
             // What Postgres stored, to the microsecond, so a repeat answers
             // the same `expires_at`.
@@ -295,6 +292,48 @@ async fn create(
             cursor,
         }),
     ))
+}
+
+/// Checks what an invite asks for, before anything is stored.
+fn check_request(body: &CreateInvite, inviter: Inviter) -> Result<(), ApiError> {
+    // r[impl metadata.public]
+    check_public_metadata(&body.public_metadata)?;
+    if body
+        .email
+        .as_ref()
+        .is_some_and(|email| !email.contains('@'))
+    {
+        return Err(ApiError::invalid_request("email must be an email address"));
+    }
+    // r[impl authn.invite.sign-up]
+    if body.sign_up && body.email.is_some() {
+        return Err(ApiError::invalid_request(
+            "only a link-only invite can let a newcomer sign up",
+        ));
+    }
+    // r[impl authn.invite.sign-up-mfa]
+    if body.mfa_factors_required < 0 {
+        return Err(ApiError::invalid_request(
+            "mfa_factors_required must not be negative",
+        ));
+    }
+    if body.mfa_factors_required > 0 && !body.sign_up {
+        return Err(ApiError::invalid_request(
+            "only an invite that lets a newcomer sign up can require MFA factors",
+        ));
+    }
+    // r[impl authn.invite.global-roles]
+    if !body.global_roles.is_empty() && matches!(inviter, Inviter::Member(_)) {
+        return Err(ApiError::invalid_request(
+            "a member's invite can't give global roles",
+        ));
+    }
+    if (!body.roles.is_empty() || body.membership.is_some()) && body.tenant.is_none() {
+        return Err(ApiError::invalid_request(
+            "roles and memberships need a tenant",
+        ));
+    }
+    Ok(())
 }
 
 /// The tenant an invite keeps: an id as given, or the id of the tenant a
@@ -347,6 +386,29 @@ async fn check_roles(
             return Err(ApiError::invalid_request(format!(
                 "role `{key}` names a konklav: action, which a member's invite can't give"
             )));
+        }
+    }
+    Ok(())
+}
+
+/// Checks that each of `keys` is a global role, and that the operator may
+/// grant those that name a `konklav:` action, as assigning them directly
+/// would require.
+// r[impl authn.invite.global-roles]
+// r[impl authz.control-plane.escalation]
+async fn check_global_roles(
+    conn: &mut konklav_store::Connection,
+    keys: &[String],
+    operator: Operator,
+) -> Result<(), ApiError> {
+    for key in keys {
+        let role = roles::get(conn, tenants::ROOT, key)
+            .await
+            .map_err(|_| ApiError::not_found("global role"))?;
+        if capabilities::named_by_role(conn, &role).await? {
+            operator.require_all(&format!(
+                "an invite giving global role `{key}`, which grants control-plane capabilities,"
+            ))?;
         }
     }
     Ok(())
@@ -745,6 +807,8 @@ pub(crate) fn invite(challenge: challenges::Challenge) -> Invite {
         metadata: challenge.metadata,
         public_metadata: details.public_metadata,
         sign_up: details.sign_up,
+        mfa_factors_required: details.mfa_factors_required,
+        global_roles: details.global_roles,
         invited_by: details.invited_by,
     }
 }
@@ -1109,7 +1173,7 @@ async fn sign_up(
         }
         let subject = SubjectId::new_v7();
         subjects::create(conn, subject, SubjectKind::Human).await?;
-        let credential = credentials::insert(
+        let mut credential = credentials::insert(
             conn,
             NewCredential {
                 id: CredentialId::new_v7(),
@@ -1122,6 +1186,19 @@ async fn sign_up(
             },
         )
         .await?;
+        // The newcomer sets up the factors the invite requires while
+        // signing in, in the partial session the caller starts.
+        // r[impl authn.invite.sign-up-mfa]
+        // r[impl authn.mfa.setup]
+        if details.mfa_factors_required > 0 {
+            credential = credentials::set_mfa_requirement(
+                conn,
+                credential.id,
+                details.mfa_factors_required,
+                true,
+            )
+            .await?;
+        }
         consume_and_join(conn, challenge, subject).await?;
         Ok(credential)
     })
@@ -1246,6 +1323,7 @@ async fn consume_and_join(
         let details: InviteDetails =
             serde_json::from_value(challenge.details.clone()).unwrap_or_default();
         let membership = join_invited_tenant(conn, &details, subject).await?;
+        assign_global_roles(conn, &details, subject).await?;
         events::append(
             conn,
             "invite.redeemed",
@@ -1313,4 +1391,18 @@ async fn join_invited_tenant(
         .await?;
     }
     Ok(Some(membership))
+}
+
+/// Assigns the global roles an invite gives to the subject that redeems it.
+// r[impl authn.invite.global-roles]
+async fn assign_global_roles(
+    conn: &mut konklav_store::Connection,
+    details: &InviteDetails,
+    subject: SubjectId,
+) -> Result<(), ApiError> {
+    for key in &details.global_roles {
+        let role = roles::get(conn, tenants::ROOT, key).await?;
+        roles::assign(conn, role.id, AssignmentTarget::Subject(subject), None).await?;
+    }
+    Ok(())
 }

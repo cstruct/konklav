@@ -213,6 +213,9 @@ Terms are introduced in dependency order: each definition only uses terms define
   - Kinds: `totp` (an authenticator app) and `email_code`.
   - A credential declares how many MFA factors it requires before login completes.
 
+- `MFA setup`
+  - A credential *awaits MFA setup* (`mfa_setup_pending`) while its subject has yet to set up the factors it requires: its partial sessions may then enroll a TOTP factor and complete MFA with it. A sign-up invite that requires MFA makes its credential await setup; an operator can set it too. The wait ends when a session of the credential completes MFA.
+
 - `authentication method`
   - The `amr` value recording how a subject proved who it is. RFC 8176 values are used where one fits, such as `pwd`, `otp`, `sms`, or `hwk`.
   - Konklav-specific values cover methods RFC 8176 has no fitting value for: `eml` (email code or magic link), `fed` (see below) and `sk` (a service principal's secret key or OIDC client secret). `swk` means a software-held proof-of-possession key, such as a passkey, and never a shared secret.

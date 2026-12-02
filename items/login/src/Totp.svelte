@@ -7,7 +7,7 @@
   import { onMount } from "svelte";
 
   import { KonklavError, claimsOf, type Konklav } from "./lib/api";
-  import { needsStepUp } from "./lib/flow";
+  import { groupedSecret, needsStepUp } from "./lib/flow";
   import { getAssertion, type RequestOptionsJson } from "./lib/webauthn";
 
   interface Factor {
@@ -41,8 +41,7 @@
   let code = $state("");
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  /** The seed in groups of four, easier to type. */
-  const grouped = (secret: string) => secret.match(/.{1,4}/g)?.join(" ") ?? secret;
+  const grouped = groupedSecret;
 
   async function work(task: () => Promise<void>) {
     busy = true;

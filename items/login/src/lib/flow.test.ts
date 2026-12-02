@@ -4,12 +4,14 @@ import {
   accessRequestPath,
   afterNoAccess,
   afterRefusedAccept,
+  groupedSecret,
   inviteError,
   inviteStep,
   needsConfirmation,
   needsStepUp,
   newPasswordProblem,
   resetError,
+  setsUpFactor,
   shouldRestore,
   start,
   tenantToEnter,
@@ -224,5 +226,22 @@ describe("needsStepUp", () => {
   });
   it("doesn't for a recent sign-in", () => {
     expect(needsStepUp(now - 60, now)).toBe(false);
+  });
+});
+
+describe("setsUpFactor", () => {
+  // r[verify oidc.provider.login-page.mfa-setup]
+  it("sets up an authenticator app when there is no factor to prove", () => {
+    expect(setsUpFactor(0)).toBe(true);
+  });
+  it("asks for a code from a factor there is", () => {
+    expect(setsUpFactor(1)).toBe(false);
+    expect(setsUpFactor(2)).toBe(false);
+  });
+});
+
+describe("groupedSecret", () => {
+  it("groups a seed in fours", () => {
+    expect(groupedSecret("ABCDEFGHIJ")).toBe("ABCD EFGH IJ");
   });
 });

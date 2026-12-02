@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand, ValueEnum};
 use konklav_api::{
-    AssignRole, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery, PutRole,
-    RevokeSessions, SessionFilter, SessionQuery, SubjectKind, SubjectQuery, TenantQuery,
+    AssignRole, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery, MfaRequirement,
+    PutRole, RevokeSessions, SessionFilter, SessionQuery, SubjectKind, SubjectQuery, TenantQuery,
     TenantState,
 };
 use konklav_cli::control::Target;
@@ -73,6 +73,18 @@ pub enum Subjects {
     Disable { subject: String },
     /// Enable a disabled subject.
     Enable { subject: String },
+    /// Set how many MFA factors a password credential requires.
+    SetMfa {
+        /// The password credential's id.
+        credential: String,
+        /// How many factors it requires; 0 for none.
+        #[arg(long, value_name = "N")]
+        mfa_factors: i16,
+        /// Let its person set up an authenticator app when next signing
+        /// in, with the password alone, until a sign-in completes MFA.
+        #[arg(long)]
+        mfa_setup: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -116,6 +128,10 @@ pub enum Invites {
         /// Let someone without an account sign up when redeeming the link.
         #[arg(long, conflicts_with = "email")]
         sign_up: bool,
+        /// How many MFA factors the account a newcomer signs up with
+        /// requires: they set up an authenticator app while signing up.
+        #[arg(long, requires = "sign_up", value_name = "N", default_value_t = 0)]
+        mfa_factors: i16,
         /// What the invite's preview shows to whoever holds the link, as a
         /// JSON object, `@file` or `@-`.
         #[arg(long, value_name = "JSON")]
@@ -127,9 +143,13 @@ pub enum Invites {
         /// The tenant it gives a membership in (an id, a key or `root`).
         #[arg(long)]
         tenant: Option<String>,
-        /// Roles it gives; repeat for more.
+        /// Roles it gives in `--tenant`; repeat for more.
         #[arg(long = "role")]
         roles: Vec<String>,
+        /// Global roles (roles of `root`) it gives whoever redeems it;
+        /// repeat for more. Needs no tenant.
+        #[arg(long = "global-role", value_name = "KEY")]
+        global_roles: Vec<String>,
         /// How long it can be redeemed.
         #[arg(long, default_value_t = 72)]
         expires_in_hours: i64,
@@ -525,6 +545,33 @@ pub async fn subjects(session: &mut Session, json: bool, command: Subjects) -> R
             let changed = session.set_subject_enabled(&subject, true).await?;
             show(json, &changed, |v| format!("Enabled {}.", cell(&v["id"])))?;
         }
+        Subjects::SetMfa {
+            credential,
+            mfa_factors,
+            mfa_setup,
+        } => {
+            let changed = session
+                .set_mfa_requirement(
+                    &credential,
+                    &MfaRequirement {
+                        mfa_factors_required: mfa_factors,
+                        mfa_setup_pending: mfa_setup,
+                    },
+                )
+                .await?;
+            show(json, &changed, |v| {
+                format!(
+                    "Credential {} requires {} MFA factor(s){}.",
+                    cell(&v["id"]),
+                    cell(&v["mfa_factors_required"]),
+                    if v["mfa_setup_pending"] == true {
+                        ", set up when next signing in"
+                    } else {
+                        ""
+                    }
+                )
+            })?;
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -546,7 +593,16 @@ pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Res
             show(json, &found, |v| {
                 fields(
                     v,
-                    &["id", "state", "email", "tenant", "roles", "expires_at"],
+                    &[
+                        "id",
+                        "state",
+                        "email",
+                        "tenant",
+                        "roles",
+                        "global_roles",
+                        "mfa_factors_required",
+                        "expires_at",
+                    ],
                 )
             })?;
         }
@@ -554,10 +610,12 @@ pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Res
             email,
             link: _,
             sign_up,
+            mfa_factors,
             public_metadata,
             metadata,
             tenant,
             roles,
+            global_roles,
             expires_in_hours,
         } => {
             let object = |data: Option<String>, what: &str| -> Result<Value> {
@@ -580,6 +638,8 @@ pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Res
                     metadata: object(metadata, "--metadata")?,
                     public_metadata: object(public_metadata, "--public-metadata")?,
                     sign_up,
+                    mfa_factors_required: mfa_factors,
+                    global_roles,
                 })
                 .await?;
             let mut result =

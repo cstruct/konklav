@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "1.13.0"
+    "version": "1.14.0"
   },
   "paths": {
     "/v1/access-requests": {
@@ -510,6 +510,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-konklav-capability": "konklav:subjects:manage"
+      }
+    },
+    "/v1/credentials/{id}/mfa-requirement": {
+      "put": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Sets a password credential's MFA requirement.",
+        "description": "How many MFA factors it requires, and whether its subject has yet to set\nthem up: while `mfa_setup_pending`, a partial session of it may enroll a\nTOTP factor and complete MFA with it, so the person sets up a factor when\nnext signing in. Its sessions are kept.",
+        "operationId": "set_mfa_requirement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CredentialId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaRequirement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credential"
                 }
               }
             }
@@ -5110,6 +5162,13 @@
             "type": "object",
             "description": "Membership facts."
           },
+          "global_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Global role keys (roles of `root`) to assign to whoever redeems it,\nwith or without a tenant. One that names a `konklav:` action needs\n`konklav:control:all`."
+          },
           "id": {
             "type": [
               "string",
@@ -5132,6 +5191,11 @@
           "metadata": {
             "type": "object",
             "description": "An object, opaque to Konklav, delivered with the invite and handed\nover on redemption."
+          },
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many MFA factors the password credential a newcomer signs up\nwith requires; only with `sign_up`. With one or more, signing up\nstarts a partial session in which the newcomer sets up a TOTP\nfactor and proves it before their first full session."
           },
           "public_metadata": {
             "type": "object",
@@ -5333,6 +5397,10 @@
           "mfa_factors_required": {
             "type": "integer",
             "format": "int32"
+          },
+          "mfa_setup_pending": {
+            "type": "boolean",
+            "description": "Whether its subject has yet to set up the MFA factors it requires:\nuntil a session of it completes MFA, its partial sessions may\nenroll a TOTP factor."
           },
           "passkey": {
             "oneOf": [
@@ -6541,6 +6609,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "global_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Global roles assigned to whoever redeems it."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -6573,6 +6648,11 @@
           "metadata_etag": {
             "type": "string",
             "description": "Changes whenever `metadata` does; send it as `If-Match` to patch\nthe metadata only if no one else has since."
+          },
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many MFA factors the credential a newcomer signs up with\nrequires."
           },
           "public_metadata": {
             "type": "object",
@@ -6768,6 +6848,22 @@
           "totp",
           "email_code"
         ]
+      },
+      "MfaRequirement": {
+        "type": "object",
+        "description": "How many MFA factors a password credential requires, and whether its\nsubject has yet to set them up, which lets its partial sessions enroll a\nTOTP factor when next signing in.",
+        "required": [
+          "mfa_factors_required"
+        ],
+        "properties": {
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mfa_setup_pending": {
+            "type": "boolean"
+          }
+        }
       },
       "Obligation": {
         "type": "object",
@@ -9450,6 +9546,10 @@
                 "type": "integer",
                 "format": "int32"
               },
+              "mfa_setup_pending": {
+                "type": "boolean",
+                "description": "Whether its subject has yet to set up the MFA factors it requires:\nuntil a session of it completes MFA, its partial sessions may\nenroll a TOTP factor."
+              },
               "passkey": {
                 "oneOf": [
                   {
@@ -9596,6 +9696,13 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "global_roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Global roles assigned to whoever redeems it."
+              },
               "id": {
                 "type": "string",
                 "format": "uuid"
@@ -9628,6 +9735,11 @@
               "metadata_etag": {
                 "type": "string",
                 "description": "Changes whenever `metadata` does; send it as `If-Match` to patch\nthe metadata only if no one else has since."
+              },
+              "mfa_factors_required": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many MFA factors the credential a newcomer signs up with\nrequires."
               },
               "public_metadata": {
                 "type": "object",

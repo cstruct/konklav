@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "version": "1.13.0"
+    "version": "1.14.0"
   },
   "paths": {
     "/v1/capabilities": {
@@ -834,7 +834,7 @@
           "mfa"
         ],
         "summary": "Completes MFA.",
-        "description": "Proves one factor in a partial session. Once the credential's required\nnumber of factors is proven, the session becomes an identity session\nand gets its refresh token: in the body for a native client, as a\ncookie for a browser. Until then the new token is still `partial`.",
+        "description": "Proves one factor in a partial session. Once the credential's required\nnumber of factors is proven, the session becomes an identity session\nand gets its refresh token: in the body for a native client, as a\ncookie for a browser. Until then the new token is still `partial`.\nA credential that awaits MFA setup may also prove one of its subject's\nTOTP factors that isn't active yet, which the code then activates.",
         "operationId": "complete_mfa",
         "parameters": [
           {
@@ -1482,7 +1482,7 @@
           "mfa"
         ],
         "summary": "Enrolls a TOTP factor.",
-        "description": "Registers an inactive TOTP factor, its seed bound to it; activate it\nwith a code at `POST /v1/mfa/{id}/activate`. Needs a recent,\nnon-impersonated session.",
+        "description": "Registers an inactive TOTP factor, its seed bound to it; activate it\nwith a code at `POST /v1/mfa/{id}/activate`. Needs a recent,\nnon-impersonated session, or a partial session whose credential awaits\nMFA setup, which completes MFA with the new factor's code at\n`POST /v1/login/mfa` instead.",
         "operationId": "enroll_totp_factor",
         "responses": {
           "200": {
@@ -4201,6 +4201,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "global_roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Global roles assigned to whoever redeems it."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -4233,6 +4240,11 @@
           "metadata_etag": {
             "type": "string",
             "description": "Changes whenever `metadata` does; send it as `If-Match` to patch\nthe metadata only if no one else has since."
+          },
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many MFA factors the credential a newcomer signs up with\nrequires."
           },
           "public_metadata": {
             "type": "object",

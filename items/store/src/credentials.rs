@@ -222,6 +222,9 @@ pub struct Credential {
     /// Restrictive session flags every session started with it carries.
     pub session_flags: Vec<String>,
     pub metadata: serde_json::Value,
+    /// Whether its subject has yet to set up the MFA factors it requires,
+    /// so its partial sessions may enroll one (`authn.mfa.setup`).
+    pub mfa_setup_pending: bool,
 }
 
 impl Credential {
@@ -252,6 +255,7 @@ struct Row {
     break_glass: bool,
     session_flags: Vec<String>,
     metadata: serde_json::Value,
+    mfa_setup_pending: bool,
 }
 
 impl TryFrom<Row> for Credential {
@@ -271,6 +275,7 @@ impl TryFrom<Row> for Credential {
             break_glass: row.break_glass,
             session_flags: row.session_flags,
             metadata: row.metadata,
+            mfa_setup_pending: row.mfa_setup_pending,
         })
     }
 }
@@ -500,6 +505,49 @@ pub async fn inherit_restrictions(
         .ok_or(StoreError::NotFound)?
         .try_into()
         .map_err(StoreError::from)
+}
+
+/// Sets how many MFA factors a credential requires and whether its subject
+/// has yet to set them up. Returns the credential as it is afterwards.
+// r[impl credential.mfa-requirement]
+// r[impl authn.mfa.setup]
+pub async fn set_mfa_requirement(
+    conn: &mut AsyncPgConnection,
+    id: CredentialId,
+    required: i16,
+    setup_pending: bool,
+) -> StoreResult<Credential> {
+    diesel::update(credential::table.find(id.as_uuid()))
+        .set((
+            credential::mfa_factors_required.eq(required),
+            credential::mfa_setup_pending.eq(setup_pending),
+            credential::updated_at.eq(diesel::dsl::now),
+        ))
+        .returning(Row::as_returning())
+        .get_result(conn)
+        .await
+        .optional()?
+        .ok_or(StoreError::NotFound)?
+        .try_into()
+        .map_err(StoreError::from)
+}
+
+/// Ends a credential's wait for MFA setup, once a session of it has
+/// completed MFA; nothing when it wasn't waiting.
+// r[impl authn.mfa.setup]
+pub async fn finish_mfa_setup(conn: &mut AsyncPgConnection, id: CredentialId) -> StoreResult<()> {
+    diesel::update(
+        credential::table
+            .find(id.as_uuid())
+            .filter(credential::mfa_setup_pending),
+    )
+    .set((
+        credential::mfa_setup_pending.eq(false),
+        credential::updated_at.eq(diesel::dsl::now),
+    ))
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Marks a credential as a break-glass credential, or not.
