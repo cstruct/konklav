@@ -5,10 +5,10 @@
 
 use konklav_api::{
     AssignRole, Batch, BatchResults, CreateInvite, CreateSubject, CreateTenant, CreatedInvite,
-    Deleted, Explanation, Invite, InvitePage, InviteQuery, PutRole, RevokeSessions,
-    RevokedSessions, Role, RoleAssignment, Session as KonklavSession, SessionPage, SessionQuery,
-    SetTenantState, Subject, SubjectDetail, SubjectPage, SubjectQuery, Tenant, TenantPage,
-    TenantQuery, TenantState, Written,
+    Credential, Deleted, Explanation, Invite, InvitePage, InviteQuery, MfaRequirement, PutRole,
+    RevokeSessions, RevokedSessions, Role, RoleAssignment, Session as KonklavSession, SessionPage,
+    SessionQuery, SetTenantState, Subject, SubjectDetail, SubjectPage, SubjectQuery, Tenant,
+    TenantPage, TenantQuery, TenantState, Written,
 };
 use reqwest::Method;
 use serde::Serialize;
@@ -167,6 +167,25 @@ impl Session {
             )
             .await?;
         Ok(written.value)
+    }
+
+    /// Sets how many MFA factors a password credential requires, and
+    /// whether its subject sets them up when next signing in.
+    ///
+    /// # Errors
+    ///
+    /// See [`Session::call`].
+    pub async fn set_mfa_requirement(
+        &mut self,
+        credential: &str,
+        requirement: &MfaRequirement,
+    ) -> Result<Credential> {
+        self.call(
+            Method::PUT,
+            &format!("/v1/credentials/{}/mfa-requirement", segment(credential)),
+            Some(requirement),
+        )
+        .await
     }
 
     // --- Invites ---------------------------------------------------------

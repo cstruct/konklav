@@ -26,7 +26,9 @@ without the deployment writing a login application of its own.
   - cancelling, which refuses the request with `access_denied`
 - Signing in through the subject-facing surface as a browser client:
   - password, followed by MFA (TOTP or an emailed code) when the credential
-    requires it
+    requires it, setting up an authenticator app first when the account has
+    no factor yet and awaits MFA setup, as one signed up with an invite that
+    requires MFA does
   - passkeys, when `passkeys` is configured
   - identity providers, OpenID providers and GitHub alike, one button
     each, with MFA afterwards when the provider requires local factors
@@ -234,7 +236,8 @@ the calls the page makes.
   `oidc.provider.login-page.storage`,
   `oidc.provider.login-page.link-tokens`,
   `oidc.provider.login-page.password-reset`,
-  `oidc.provider.login-page.totp`, `oidc.provider.login-page.invites`, and the hand-off rules it follows
+  `oidc.provider.login-page.totp`, `oidc.provider.login-page.mfa-setup`,
+  `oidc.provider.login-page.invites`, and the hand-off rules it follows
   (`oidc.provider.login-handoff`, `oidc.provider.login-refusal`,
   `oidc.provider.prompt`).
 - [OIDC and federation](../../docs/architecture/oidc-and-federation.md#the-built-in-login-page).

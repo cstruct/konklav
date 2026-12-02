@@ -5,12 +5,12 @@ use konklav_api::{
     CreateInvite, CreateTenantInvite, CreatedCredential, CreatedInvite, DecisionExplanation,
     Deleted, Entitlements, ErrorCode, ErrorResponse, ExplainDecision, Explanation,
     IdTokenAlgorithm, ImportCredentials, ImportFactors, ImportSessions, ImportSubjects, Imported,
-    ImportedCredentialMaterial, Invite, InvitePage, InvitePreview, MembershipDetail, OfferShare,
-    OidcClient, OidcClientDefinition, OidcClientSecret, PersonalDataReport, PutRole, PutTemplate,
-    Reason, RecordRegisteredScope, RegisteredScope, RegisteredScopeBatch, RegisteredScopeChanges,
-    RevokeSessions, RevokeShare, RevokedKey, RevokedSessions, Role, RotatedSlot, SessionPage,
-    Share, ShareList, ShareTerms, SigningKey, SlotExpiry, SubjectDetail, SubjectPage, Template,
-    TenantPage, Written,
+    ImportedCredentialMaterial, Invite, InvitePage, InvitePreview, MembershipDetail,
+    MfaRequirement, OfferShare, OidcClient, OidcClientDefinition, OidcClientSecret,
+    PersonalDataReport, PutRole, PutTemplate, Reason, RecordRegisteredScope, RegisteredScope,
+    RegisteredScopeBatch, RegisteredScopeChanges, RevokeSessions, RevokeShare, RevokedKey,
+    RevokedSessions, Role, RotatedSlot, SessionPage, Share, ShareList, ShareTerms, SigningKey,
+    SlotExpiry, SubjectDetail, SubjectPage, Template, TenantPage, Written,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -127,6 +127,7 @@ fn credential(kind: &str) -> Value {
         "kind": kind,
         "identifier": CREDENTIAL,
         "mfa_factors_required": 0,
+        "mfa_setup_pending": false,
         "replaces": null,
         "created_at": "2026-11-02T10:00:00Z",
         "revoked_at": null,
@@ -215,6 +216,10 @@ fn personal_data_reports_round_trip() {
 
 #[test]
 fn credential_creations_round_trip_tagged_by_kind() {
+    round_trips::<MfaRequirement>(&json!({"mfa_factors_required": 1, "mfa_setup_pending": true}));
+    let requirement: MfaRequirement =
+        serde_json::from_value(json!({"mfa_factors_required": 1})).unwrap();
+    assert!(!requirement.mfa_setup_pending);
     round_trips::<CreateCredential>(&json!({
         "kind": "password",
         "id": null,
@@ -643,6 +648,8 @@ fn invites_round_trip() {
     let link_only: CreateInvite = reads(json!({"tenant": "root"}));
     assert_eq!(link_only.email, None);
     assert!(!link_only.sign_up);
+    assert_eq!(link_only.mfa_factors_required, 0);
+    assert_eq!(link_only.global_roles, Vec::<String>::new());
     round_trips::<CreateInvite>(&json!({
         "tenant": "root",
         "roles": [],
@@ -652,6 +659,8 @@ fn invites_round_trip() {
         "metadata": {},
         "public_metadata": {},
         "sign_up": true,
+        "mfa_factors_required": 1,
+        "global_roles": ["grafana-viewer"],
     }));
     round_trips::<CreateTenantInvite>(&json!({
         "id": "0195e0a0-0000-7000-8000-00000000000c",
@@ -700,6 +709,8 @@ fn invites_round_trip() {
         "metadata_etag": "0123456789abcdef0123456789abcdef",
         "public_metadata": {},
         "sign_up": false,
+        "mfa_factors_required": 0,
+        "global_roles": ["grafana-viewer"],
         "invited_by": null,
     });
     round_trips::<Invite>(&invite);

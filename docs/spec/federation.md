@@ -283,6 +283,13 @@ factor only with a code from it. When the session authenticated too long ago to 
 factors (`authn.mfa.management`), the page MUST ask the person to prove
 their password or a passkey again (step-up) first.
 
+r[oidc.provider.login-page.mfa-setup]
+When signing in or signing up leaves a partial session whose subject has no
+active MFA factor, and the credential awaits MFA setup (`authn.mfa.setup`),
+the login page MUST lead the person through setting up an authenticator
+app as `oidc.provider.login-page.totp` describes, completing MFA with the
+new factor's code, before going on as after any sign-in.
+
 r[oidc.provider.login-page.invites]
 Opened with an invite link, the login page MUST preview the invite
 (`authn.invite.preview`) and offer to redeem it: a link-only invite signed

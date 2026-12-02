@@ -6,6 +6,16 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+### Added
+
+- Sign-up invites can require MFA: `mfa_factors_required` on `POST /v1/invites` (with `sign_up`) makes the newcomer's password credential require that many factors. Signing up redeems the invite and starts a partial session in which the newcomer enrolls a TOTP factor (`POST /v1/mfa/totp`) and completes MFA with its code (`POST /v1/login/mfa`), which activates it; the login page leads them through it. `konklav invites create --sign-up --mfa-factors N`.
+- Invites can give global roles: `global_roles` on `POST /v1/invites`, with or without a tenant, assigned to whoever redeems the invite, so OIDC clients see them in `groups`. A role naming a `konklav:` action needs `konklav:control:all`, as assigning it does. `konklav invites create --global-role KEY` (repeatable).
+- `PUT /v1/credentials/{id}/mfa-requirement` sets how many MFA factors a password credential requires and, with `mfa_setup_pending`, lets its person set up an authenticator app when next signing in, until a sign-in completes MFA. Credentials show `mfa_setup_pending`. `konklav subjects set-mfa CREDENTIAL --mfa-factors N [--mfa-setup]`, and `credentials.set_mfa_requirement` in the Python control-plane client.
+
+### Upgrading
+
+- New migration: `add_credential_mfa_setup`.
+
 ## [1.13.0] - 2026-12-02
 
 ### Added

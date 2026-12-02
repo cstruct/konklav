@@ -14,7 +14,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use diesel_async::AsyncConnection;
 use konklav_api::{
-    self as api, BreakGlass, CreateCredential, CreateSubject, CreatedCredential,
+    self as api, BreakGlass, CreateCredential, CreateSubject, CreatedCredential, MfaRequirement,
     PersonalDataReport, ReplacePassword, RevokeCredential, RevokeSessions, RevokedKey,
     RevokedSessions, RotateSlot, RotatedSlot, SecretKeys, SessionFlags, SessionPage, SessionQuery,
     SlotExpiry, SubjectDetail, SubjectPage, SubjectQuery,
@@ -52,6 +52,7 @@ pub(crate) fn subjects() -> OpenApiRouter<AppState> {
         .routes(routes!(revoke_credential))
         .routes(routes!(replace_password))
         .routes(routes!(set_break_glass))
+        .routes(routes!(set_mfa_requirement))
         .routes(routes!(set_session_flags))
         .routes(routes!(rotate_secret_slot))
         .routes(routes!(set_slot_expiry))
@@ -1298,4 +1299,55 @@ async fn set_break_glass(
     Ok(Json(transport::credential(
         credentials::get(&mut conn, id).await?,
     )))
+}
+
+/// Sets a password credential's MFA requirement.
+///
+/// How many MFA factors it requires, and whether its subject has yet to set
+/// them up: while `mfa_setup_pending`, a partial session of it may enroll a
+/// TOTP factor and complete MFA with it, so the person sets up a factor when
+/// next signing in. Its sessions are kept.
+// r[impl authn.mfa.setup.control]
+// r[impl credential.mfa-requirement]
+#[utoipa::path(put, path = "/credentials/{id}/mfa-requirement", tag = "credentials",
+    params(("id" = CredentialId, Path)),
+    request_body = MfaRequirement,
+    responses((status = 200, body = api::Credential)))]
+async fn set_mfa_requirement(
+    db: Db,
+    Extension(operator): Extension<Operator>,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<MfaRequirement>,
+) -> Result<Json<api::Credential>, ApiError> {
+    let id: CredentialId = parse_id(&id, "credential id")?;
+    if body.mfa_factors_required < 0 {
+        return Err(ApiError::invalid_request(
+            "mfa_factors_required must not be negative",
+        ));
+    }
+    if body.mfa_setup_pending && body.mfa_factors_required == 0 {
+        return Err(ApiError::invalid_request(
+            "a credential that requires no MFA factors has none to set up",
+        ));
+    }
+    let mut conn = db.get().await?;
+    let credential = credentials::get(&mut conn, id)
+        .await
+        .map_err(|_| ApiError::not_found("credential"))?;
+    operator
+        .may_change(&mut conn, credential.subject_id)
+        .await?;
+    if credential.kind() != CredentialKind::Password || !credential.is_active() {
+        return Err(ApiError::invalid_request(
+            "only an active password credential's MFA requirement can be set",
+        ));
+    }
+    let credential = credentials::set_mfa_requirement(
+        &mut conn,
+        id,
+        body.mfa_factors_required,
+        body.mfa_setup_pending,
+    )
+    .await?;
+    Ok(Json(transport::credential(credential)))
 }

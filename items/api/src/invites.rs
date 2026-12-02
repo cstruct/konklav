@@ -49,6 +49,22 @@ pub struct CreateInvite {
     /// unverified. Only a link-only invite can.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sign_up: bool,
+    /// How many MFA factors the password credential a newcomer signs up
+    /// with requires; only with `sign_up`. With one or more, signing up
+    /// starts a partial session in which the newcomer sets up a TOTP
+    /// factor and proves it before their first full session.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mfa_factors_required: i16,
+    /// Global role keys (roles of `root`) to assign to whoever redeems it,
+    /// with or without a tenant. One that names a `konklav:` action needs
+    /// `konklav:control:all`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global_roles: Vec<String>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &i16) -> bool {
+    *value == 0
 }
 
 /// Invites whoever the link is shared with into the tenant in the path: a
@@ -105,6 +121,8 @@ impl CreateTenantInvite {
             metadata: self.metadata,
             public_metadata: self.public_metadata,
             sign_up: self.sign_up,
+            mfa_factors_required: 0,
+            global_roles: Vec::new(),
         }
     }
 }
@@ -177,6 +195,13 @@ pub struct Invite {
     /// Whether someone without an account may sign up when redeeming it.
     #[serde(default)]
     pub sign_up: bool,
+    /// How many MFA factors the credential a newcomer signs up with
+    /// requires.
+    #[serde(default)]
+    pub mfa_factors_required: i16,
+    /// Global roles assigned to whoever redeems it.
+    #[serde(default)]
+    pub global_roles: Vec<String>,
     /// Who made it: a member of its tenant, or an operator; `null` for the
     /// bootstrap token, and for invites made before Konklav recorded it.
     #[serde(default)]

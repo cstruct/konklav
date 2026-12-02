@@ -117,10 +117,10 @@ relying system to deliver.
 
 | Method | Path | Purpose | Authentication | Needs |
 |---|---|---|---|---|
-| `POST` | `/v1/login/mfa` | Proves one MFA factor in a partial session. Once enough are proven, the session is a full one and gets its refresh token. Paced. | access token (partial session); browser checks for browser sessions | |
+| `POST` | `/v1/login/mfa` | Proves one MFA factor in a partial session. Once enough are proven, the session is a full one and gets its refresh token. A credential that awaits MFA setup may prove an inactive TOTP factor, which the code activates. Paced. | access token (partial session); browser checks for browser sessions | |
 | `POST` | `/v1/step-up` | Proves a factor, the password or a passkey again, refreshing the session's authentication time. Paced. | access token (full session) | |
 | `GET` | `/v1/mfa` | The subject's MFA factors. A partial session sees only the active ones. | access token | |
-| `POST` | `/v1/mfa/totp` | Registers an inactive TOTP factor. | access token (recent own session) | |
+| `POST` | `/v1/mfa/totp` | Registers an inactive TOTP factor. | access token (recent own session, or a partial session whose credential awaits MFA setup) | |
 | `POST` | `/v1/mfa/email` | Registers an inactive email-code factor and sends a code to activate it. | access token (recent own session) | |
 | `POST` | `/v1/mfa/{id}/activate` | Activates a factor with a code from it. | access token (recent own session) | |
 | `POST` | `/v1/mfa/{id}/send` | Sends a code for an email factor, during login or step-up. | access token | |
@@ -331,6 +331,7 @@ covers the same operations.
 | `PATCH` | `/v1/subjects/{id}/metadata` | Merge-patches a subject's metadata. | `konklav:subjects:manage` |
 | `GET` | `/v1/subjects/{id}/personal-data` | Gets the personal data report of a subject. | `konklav:subjects:manage` |
 | `PUT` | `/v1/credentials/{id}/break-glass` | Marks a credential as break-glass. | `konklav:subjects:manage` |
+| `PUT` | `/v1/credentials/{id}/mfa-requirement` | Sets how many MFA factors a password credential requires (`mfa_factors_required`) and whether its subject sets them up when next signing in (`mfa_setup_pending`). | `konklav:subjects:manage` |
 | `PATCH` | `/v1/credentials/{id}/metadata` | Merge-patches a credential's metadata. | `konklav:subjects:manage` |
 | `POST` | `/v1/credentials/{id}/replace` | Replaces a password. | `konklav:subjects:manage` |
 | `POST` | `/v1/credentials/{id}/revoke` | Revokes a credential. | `konklav:subjects:manage` |
@@ -396,7 +397,7 @@ covers the same operations.
 | Method | Path | Purpose | Capability |
 |---|---|---|---|
 | `GET` | `/v1/invites` | Lists invites, newest first. | `konklav:invites:manage` |
-| `POST` | `/v1/invites` | Invites someone, optionally to a tenant. | `konklav:invites:manage` |
+| `POST` | `/v1/invites` | Invites someone, optionally to a tenant with `roles`, and with `global_roles` (`konklav:control:all` for one naming a `konklav:` action); a sign-up invite's `mfa_factors_required` makes the newcomer set up MFA when signing up. | `konklav:invites:manage` |
 | `GET` | `/v1/invites/{id}` | Gets an invite, without its token. | `konklav:invites:manage` |
 | `PATCH` | `/v1/invites/{id}/metadata` | Merge-patches an invite's metadata. | `konklav:invites:manage` |
 | `POST` | `/v1/invites/{id}/revoke` | Revokes an invite, so it can no longer be redeemed. | `konklav:invites:manage` |

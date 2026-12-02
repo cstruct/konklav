@@ -95,10 +95,11 @@ Every `list` that pages takes `--before ID` (continue after this id, the `next` 
 | `tenants create` | `--parent TENANT` (default `root`), `--key KEY`, `--facts JSON` (an object), `--template KEY` (repeat for more) |
 | `subjects list` | `--kind human\|service`, `--identifier ID` (only the subject with this login identifier), `--before`, `--limit` |
 | `subjects get\|disable\|enable` | `SUBJECT` |
+| `subjects set-mfa` | `CREDENTIAL` (a password credential's id), `--mfa-factors N` (required; `0` for none), `--mfa-setup` (its person sets up an authenticator app when next signing in) |
 | `subjects create` | `--kind human\|service` (required) |
 | `invites list` | `--tenant TENANT` (only invites to it), `--before`, `--limit` |
 | `invites get\|revoke` | `INVITE` |
-| `invites create` | `--email ADDRESS`, or `--link` (the default without `--email`) for a link-only invite whose link to the login page, or token when the server serves none, is printed once; `--sign-up` (a newcomer may sign up with the link), `--public-metadata JSON`, `--metadata JSON`, `--tenant TENANT`, `--role KEY` (repeat for more), `--expires-in-hours N` (default `72`) |
+| `invites create` | `--email ADDRESS`, or `--link` (the default without `--email`) for a link-only invite whose link to the login page, or token when the server serves none, is printed once; `--sign-up` (a newcomer may sign up with the link), `--mfa-factors N` (with `--sign-up`: the newcomer's account requires N MFA factors, and they set up an authenticator app while signing up), `--public-metadata JSON`, `--metadata JSON`, `--tenant TENANT`, `--role KEY` (in `--tenant`; repeat for more), `--global-role KEY` (a role of `root`, assigned globally; repeat for more; needs no tenant), `--expires-in-hours N` (default `72`) |
 | `roles list` | `TENANT` |
 | `roles get\|delete` | `TENANT KEY` |
 | `roles put` | `TENANT KEY`, `-d`, `--data JSON` (required: inline, `@file` or `@-`) |
@@ -141,6 +142,7 @@ konklav whoami
 konklav tenants create --key acme-north
 konklav invites create --email ada@example.com --tenant acme-north --role member
 konklav invites create --link --sign-up --tenant acme-north --role member
+konklav invites create --link --sign-up --mfa-factors 1 --global-role grafana-viewer
 konklav explain 0193a2f1-7c1e-7000-8000-000000000000 docs:read --tenant acme-north
 konklav api GET /v1/catalog
 ```

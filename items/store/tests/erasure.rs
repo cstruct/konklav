@@ -1257,6 +1257,7 @@ const DECISIONS: &[Table] = &[
             "revoked_reason",
             "break_glass",
             "session_flags",
+            "mfa_setup_pending",
         ],
         personal: &["identifier", "data", "metadata"],
         unreported: &[],

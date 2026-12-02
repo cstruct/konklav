@@ -389,6 +389,21 @@ class Credentials(_Resource[M]):
         return self._do(Call("PUT", path("credentials", id, "break-glass"), json=body))
 
     @overload
+    async def set_mfa_requirement(
+        self: Credentials[Direct], id: str, body: types.MfaRequirement
+    ) -> types.Credential: ...
+
+    @overload
+    def set_mfa_requirement(
+        self: Credentials[Batched], id: str, body: types.MfaRequirement
+    ) -> Pending[types.Credential]: ...
+
+    @operation("set_mfa_requirement")
+    def set_mfa_requirement(self, id: str, body: types.MfaRequirement) -> Any:
+        """A password credential's MFA requirement; with `mfa_setup_pending`, its person sets up a TOTP factor when next signing in."""
+        return self._do(Call("PUT", path("credentials", id, "mfa-requirement"), json=body))
+
+    @overload
     async def set_session_flags(self: Credentials[Direct], id: str, body: types.SessionFlags) -> types.Credential: ...
 
     @overload

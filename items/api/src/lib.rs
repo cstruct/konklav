@@ -43,8 +43,8 @@ pub use catalog::{
 };
 pub use credentials::{
     BreakGlass, CreateCredential, CreatedCredential, Credential, CredentialKind, FederatedIdentity,
-    Passkey, ReplacePassword, RevokeCredential, RotateSlot, RotatedSlot, SecretKeySlot,
-    SecretKeySlots, SecretKeys, SecretSlot, SessionFlags, SlotExpiry,
+    MfaRequirement, Passkey, ReplacePassword, RevokeCredential, RotateSlot, RotatedSlot,
+    SecretKeySlot, SecretKeySlots, SecretKeys, SecretSlot, SessionFlags, SlotExpiry,
 };
 pub use error::{ErrorBody, ErrorCode, ErrorResponse};
 pub use explain::{ExplainDecision, ExplainQuery};

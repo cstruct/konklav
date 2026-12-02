@@ -39,6 +39,7 @@ pub(crate) fn credential(credential: Credential) -> api::Credential {
         kind: credential_kind(credential.kind()),
         identifier: credential.identifier,
         mfa_factors_required: credential.mfa_factors_required,
+        mfa_setup_pending: credential.mfa_setup_pending,
         slots,
         passkey,
         federated,

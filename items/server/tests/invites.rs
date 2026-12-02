@@ -10,6 +10,7 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::{Reply, TestApp};
 use diesel_async::RunQueryDsl;
+use konklav_authn::TotpSecret;
 use serde_json::{Value, json};
 
 const PASSWORD: &str = "correct horse battery";
@@ -672,4 +673,462 @@ async fn one_address_cannot_try_many_invite_tokens() {
         StatusCode::OK,
         "other addresses are unaffected, and the invite isn't locked out"
     );
+}
+
+fn base32_decode(input: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let (mut buffer, mut bits, mut out) = (0u32, 0, Vec::new());
+    for c in input.bytes() {
+        buffer =
+            (buffer << 5) | u32::try_from(ALPHABET.iter().position(|a| *a == c).unwrap()).unwrap();
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buffer >> bits) & 0xff).unwrap());
+        }
+    }
+    out
+}
+
+fn totp_code(secret: &str, offset_steps: i64) -> String {
+    let step = chrono::Utc::now().timestamp() / 30 + offset_steps;
+    TotpSecret::from_bytes(base32_decode(secret)).code_at_step(step)
+}
+
+async fn with_bearer(app: &TestApp, method: Method, uri: &str, bearer: &str, body: Value) -> Reply {
+    let auth = format!("Bearer {bearer}");
+    app.send(method, uri, &[("authorization", &auth)], Some(body))
+        .await
+}
+
+/// The subject's only credential, as the control plane shows it.
+async fn credential_of(app: &TestApp, subject: &str) -> Value {
+    let detail = app
+        .control(Method::GET, &format!("/v1/subjects/{subject}"), None)
+        .await;
+    assert_eq!(detail.status, StatusCode::OK, "{:?}", detail.body);
+    detail.body["credentials"][0].clone()
+}
+
+// r[verify authn.invite.sign-up-mfa]
+// r[verify authn.mfa.setup]
+// r[verify authn.mfa.partial-factors]
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_up_invites_that_require_mfa_have_the_newcomer_set_up_totp_first() {
+    let app = TestApp::new().await;
+    let tenant = tenant_with_reader(&app).await;
+    let created = invite(
+        &app,
+        json!({"tenant": tenant, "roles": ["viewer"], "sign_up": true, "mfa_factors_required": 1}),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+    let link = token(&created);
+    let id = created.body["invite_id"].as_str().unwrap();
+    let shown = app
+        .control(Method::GET, &format!("/v1/invites/{id}"), None)
+        .await;
+    assert_eq!(shown.body["mfa_factors_required"], 1);
+
+    // Signing up redeems the invite for the new subject, but starts only a
+    // partial session.
+    let signed_up = app
+        .post(
+            "/v1/invites/redeem",
+            json!({"token": link, "identifier": "new@example.com", "password": PASSWORD,
+                   "sign_up": true}),
+        )
+        .await;
+    assert_eq!(signed_up.status, StatusCode::OK, "{:?}", signed_up.body);
+    assert_eq!(signed_up.body["token_kind"], "partial");
+    assert!(signed_up.body.get("refresh_token").is_none());
+    assert_eq!(rows(&app, "membership").await, 1);
+    let partial = access(&signed_up);
+    let subject = app.verify(&partial).await.sub.to_string();
+    let credential = credential_of(&app, &subject).await;
+    assert_eq!(credential["mfa_factors_required"], 1);
+    assert_eq!(credential["mfa_setup_pending"], true);
+
+    // The partial session sets up TOTP, and nothing else.
+    let factors = with_bearer(&app, Method::GET, "/v1/mfa", &partial, json!({})).await;
+    assert_eq!(factors.body, json!([]));
+    let email = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/mfa/email",
+        &partial,
+        json!({"email": "elsewhere@example.com"}),
+    )
+    .await;
+    assert_eq!(email.code(), "FORBIDDEN", "{:?}", email.body);
+    let enrolled = with_bearer(&app, Method::POST, "/v1/mfa/totp", &partial, json!({})).await;
+    assert_eq!(enrolled.status, StatusCode::OK, "{:?}", enrolled.body);
+    let factor = enrolled.body["factor_id"].as_str().unwrap().to_owned();
+    let secret = enrolled.body["secret"].as_str().unwrap().to_owned();
+    let activate = with_bearer(
+        &app,
+        Method::POST,
+        &format!("/v1/mfa/{factor}/activate"),
+        &partial,
+        json!({"code": totp_code(&secret, 0)}),
+    )
+    .await;
+    assert_eq!(activate.code(), "FORBIDDEN", "{:?}", activate.body);
+    let remove = with_bearer(
+        &app,
+        Method::DELETE,
+        &format!("/v1/mfa/{factor}"),
+        &partial,
+        json!({}),
+    )
+    .await;
+    assert_eq!(remove.code(), "FORBIDDEN", "{:?}", remove.body);
+    let other = token(&invite(&app, json!({})).await);
+    let redeem = redeem_signed_in(&app, &partial, json!({"token": other})).await;
+    assert_eq!(redeem.code(), "FORBIDDEN", "{:?}", redeem.body);
+
+    // A wrong code doesn't complete MFA; the new factor's code does, and
+    // activates it.
+    let wrong = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/login/mfa",
+        &partial,
+        json!({"factor_id": factor, "code": "000000"}),
+    )
+    .await;
+    assert_eq!(wrong.code(), "INVALID_CREDENTIALS", "{:?}", wrong.body);
+    let done = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/login/mfa",
+        &partial,
+        json!({"factor_id": factor, "code": totp_code(&secret, 0)}),
+    )
+    .await;
+    assert_eq!(done.status, StatusCode::OK, "{:?}", done.body);
+    assert_eq!(done.body["token_kind"], "identity");
+    assert!(done.body["refresh_token"].is_string());
+    let credential = credential_of(&app, &subject).await;
+    assert_eq!(credential["mfa_setup_pending"], false);
+    let full = access(&done);
+    let factors = with_bearer(&app, Method::GET, "/v1/mfa", &full, json!({})).await;
+    assert_eq!(factors.body[0]["active"], true, "{:?}", factors.body);
+
+    // Once set up, the password alone adds no factors: the next sign-in
+    // proves the one there is.
+    let again = app.login("new@example.com", PASSWORD).await;
+    assert_eq!(again.body["token_kind"], "partial");
+    let partial = access(&again);
+    let refused = with_bearer(&app, Method::POST, "/v1/mfa/totp", &partial, json!({})).await;
+    assert_eq!(refused.code(), "FORBIDDEN", "{:?}", refused.body);
+    let done = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/login/mfa",
+        &partial,
+        json!({"factor_id": factor, "code": totp_code(&secret, 1)}),
+    )
+    .await;
+    assert_eq!(done.body["token_kind"], "identity", "{:?}", done.body);
+}
+
+// r[verify authn.invite.sign-up-mfa]
+#[tokio::test(flavor = "multi_thread")]
+async fn only_sign_up_invites_require_mfa() {
+    let app = TestApp::new().await;
+    for body in [
+        json!({"mfa_factors_required": 1}),
+        json!({"sign_up": true, "mfa_factors_required": -1}),
+    ] {
+        let refused = invite(&app, body.clone()).await;
+        assert_eq!(
+            refused.code(),
+            "INVALID_REQUEST",
+            "{body}: {:?}",
+            refused.body
+        );
+    }
+    // Without it, a newcomer's account requires none, as before.
+    let link = token(&invite(&app, json!({"sign_up": true})).await);
+    let signed_up = app
+        .post(
+            "/v1/invites/redeem",
+            json!({"token": link, "identifier": "new@example.com", "password": PASSWORD,
+                   "sign_up": true}),
+        )
+        .await;
+    assert_eq!(
+        signed_up.body["token_kind"], "identity",
+        "{:?}",
+        signed_up.body
+    );
+}
+
+// r[verify authn.mfa.setup]
+// r[verify authn.mfa.setup.control]
+// r[verify credential.mfa-requirement]
+#[tokio::test(flavor = "multi_thread")]
+async fn operators_require_mfa_of_existing_passwords_set_up_at_the_next_sign_in() {
+    let app = TestApp::new().await;
+    let subject = app.human("ada@example.com", PASSWORD).await;
+    let credential = credential_of(&app, &subject).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let set = async |body: Value| {
+        app.control(
+            Method::PUT,
+            &format!("/v1/credentials/{credential}/mfa-requirement"),
+            Some(body),
+        )
+        .await
+    };
+    for body in [
+        json!({"mfa_factors_required": -1}),
+        json!({"mfa_factors_required": 0, "mfa_setup_pending": true}),
+    ] {
+        let refused = set(body.clone()).await;
+        assert_eq!(
+            refused.code(),
+            "INVALID_REQUEST",
+            "{body}: {:?}",
+            refused.body
+        );
+    }
+    let session = access(&app.login("ada@example.com", PASSWORD).await);
+
+    // Required without setup: the password alone can't add a factor.
+    let required = set(json!({"mfa_factors_required": 1})).await;
+    assert_eq!(required.status, StatusCode::OK, "{:?}", required.body);
+    assert_eq!(required.body["mfa_factors_required"], 1);
+    assert_eq!(required.body["mfa_setup_pending"], false);
+    let partial = access(&app.login("ada@example.com", PASSWORD).await);
+    let refused = with_bearer(&app, Method::POST, "/v1/mfa/totp", &partial, json!({})).await;
+    assert_eq!(refused.code(), "FORBIDDEN", "{:?}", refused.body);
+    // Nor complete MFA with an inactive factor enrolled before.
+    let old = with_bearer(&app, Method::POST, "/v1/mfa/totp", &session, json!({})).await;
+    assert_eq!(old.status, StatusCode::OK, "{:?}", old.body);
+    let inactive = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/login/mfa",
+        &partial,
+        json!({"factor_id": old.body["factor_id"],
+               "code": totp_code(old.body["secret"].as_str().unwrap(), 0)}),
+    )
+    .await;
+    assert_eq!(
+        inactive.code(),
+        "INVALID_CREDENTIALS",
+        "{:?}",
+        inactive.body
+    );
+    // The session from before is kept.
+    let kept = with_bearer(&app, Method::GET, "/v1/mfa", &session, json!({})).await;
+    assert_eq!(kept.status, StatusCode::OK, "{:?}", kept.body);
+
+    // Awaiting setup: the next sign-in sets up a factor.
+    let pending = set(json!({"mfa_factors_required": 1, "mfa_setup_pending": true})).await;
+    assert_eq!(pending.body["mfa_setup_pending"], true);
+    let partial = access(&app.login("ada@example.com", PASSWORD).await);
+    let enrolled = with_bearer(&app, Method::POST, "/v1/mfa/totp", &partial, json!({})).await;
+    assert_eq!(enrolled.status, StatusCode::OK, "{:?}", enrolled.body);
+    let done = with_bearer(
+        &app,
+        Method::POST,
+        "/v1/login/mfa",
+        &partial,
+        json!({"factor_id": enrolled.body["factor_id"],
+               "code": totp_code(enrolled.body["secret"].as_str().unwrap(), 0)}),
+    )
+    .await;
+    assert_eq!(done.body["token_kind"], "identity", "{:?}", done.body);
+    assert_eq!(
+        credential_of(&app, &subject).await["mfa_setup_pending"],
+        false
+    );
+}
+
+// r[verify authn.mfa.setup.control]
+#[tokio::test(flavor = "multi_thread")]
+async fn only_control_all_sets_an_operators_mfa_requirement() {
+    let app = TestApp::new().await;
+    let admin = app.human("admin@example.com", PASSWORD).await;
+    app.control(
+        Method::POST,
+        &format!("/v1/subjects/{admin}/global-assignments"),
+        Some(json!({"role": "konklav.admin"})),
+    )
+    .await;
+    let admin_credential = credential_of(&app, &admin).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let people = operator(&app, "people@example.com", &["konklav:subjects:manage"]).await;
+    let refused = with_bearer(
+        &app,
+        Method::PUT,
+        &format!("/v1/credentials/{admin_credential}/mfa-requirement"),
+        &people,
+        json!({"mfa_factors_required": 0}),
+    )
+    .await;
+    assert_eq!(refused.code(), "FORBIDDEN", "{:?}", refused.body);
+}
+
+/// A human operator holding `capabilities` through a global role, and their
+/// access token.
+async fn operator(app: &TestApp, email: &str, capabilities: &[&str]) -> String {
+    let subject = app.human(email, PASSWORD).await;
+    let role = format!("ops-{}", uuid::Uuid::now_v7().simple());
+    let policies: Vec<_> = capabilities
+        .iter()
+        .map(|c| json!({"action": c, "effect": "allow"}))
+        .collect();
+    let put = app
+        .control(
+            Method::PUT,
+            &format!("/v1/tenants/root/roles/{role}"),
+            Some(json!({"policies": policies})),
+        )
+        .await;
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+    app.control(
+        Method::POST,
+        &format!("/v1/subjects/{subject}/global-assignments"),
+        Some(json!({"role": role})),
+    )
+    .await;
+    access(&app.login(email, PASSWORD).await)
+}
+
+async fn global_roles_of(app: &TestApp, subject: &str) -> Vec<String> {
+    let assigned = app
+        .control(
+            Method::GET,
+            &format!("/v1/subjects/{subject}/global-assignments"),
+            None,
+        )
+        .await;
+    assert_eq!(assigned.status, StatusCode::OK, "{:?}", assigned.body);
+    let roles = app
+        .control(Method::GET, "/v1/tenants/root/roles", None)
+        .await;
+    let roles = roles.body.as_array().unwrap();
+    let key = |id: &Value| {
+        let role = roles.iter().find(|role| role["id"] == *id).unwrap();
+        role["key"].as_str().unwrap().to_owned()
+    };
+    let mut keys: Vec<String> = assigned
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| key(&a["role_id"]))
+        .collect();
+    keys.sort();
+    keys
+}
+
+// r[verify authn.invite.global-roles]
+// r[verify authn.invite.preview]
+#[tokio::test(flavor = "multi_thread")]
+async fn invites_give_global_roles_without_a_tenant() {
+    let app = TestApp::new().await;
+    for role in ["grafana-viewer", "k8s-dev-read"] {
+        let put = app
+            .control(
+                Method::PUT,
+                &format!("/v1/tenants/root/roles/{role}"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+    }
+    let unknown = invite(&app, json!({"global_roles": ["nobody"]})).await;
+    assert_eq!(unknown.code(), "NOT_FOUND", "{:?}", unknown.body);
+
+    let created = invite(
+        &app,
+        json!({"sign_up": true, "global_roles": ["grafana-viewer", "k8s-dev-read"]}),
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+    let link = token(&created);
+    let id = created.body["invite_id"].as_str().unwrap();
+    let shown = app
+        .control(Method::GET, &format!("/v1/invites/{id}"), None)
+        .await;
+    assert_eq!(
+        shown.body["global_roles"],
+        json!(["grafana-viewer", "k8s-dev-read"])
+    );
+    assert_eq!(shown.body["tenant"], Value::Null);
+    let previewed = preview(&app, &link).await;
+    assert!(
+        previewed.body.get("global_roles").is_none(),
+        "{:?}",
+        previewed.body
+    );
+
+    let signed_up = app
+        .post(
+            "/v1/invites/redeem",
+            json!({"token": link, "identifier": "new@example.com", "password": PASSWORD,
+                   "sign_up": true}),
+        )
+        .await;
+    assert_eq!(signed_up.status, StatusCode::OK, "{:?}", signed_up.body);
+    let newcomer = app.verify(&access(&signed_up)).await.sub.to_string();
+    assert_eq!(
+        global_roles_of(&app, &newcomer).await,
+        ["grafana-viewer", "k8s-dev-read"]
+    );
+    assert_eq!(
+        rows(&app, "membership").await,
+        0,
+        "no tenant, no membership"
+    );
+
+    // A signed-in subject redeeming a link gets them too.
+    let ada = app.human("ada@example.com", PASSWORD).await;
+    let link = token(&invite(&app, json!({"global_roles": ["grafana-viewer"]})).await);
+    let session = access(&app.login("ada@example.com", PASSWORD).await);
+    let redeemed = redeem_signed_in(&app, &session, json!({"token": link})).await;
+    assert_eq!(redeemed.status, StatusCode::OK, "{:?}", redeemed.body);
+    assert_eq!(global_roles_of(&app, &ada).await, ["grafana-viewer"]);
+}
+
+// r[verify authn.invite.global-roles]
+// r[verify authz.control-plane.escalation]
+#[tokio::test(flavor = "multi_thread")]
+async fn only_control_all_invites_into_global_roles_that_name_konklav_actions() {
+    let app = TestApp::new().await;
+    let put = app
+        .control(
+            Method::PUT,
+            "/v1/tenants/root/roles/viewer",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+    let inviter = operator(&app, "inviter@example.com", &["konklav:invites:manage"]).await;
+    let make = async |roles: Value| {
+        with_bearer(
+            &app,
+            Method::POST,
+            "/v1/invites",
+            &inviter,
+            json!({"global_roles": roles}),
+        )
+        .await
+    };
+    let plain = make(json!(["viewer"])).await;
+    assert_eq!(plain.status, StatusCode::CREATED, "{:?}", plain.body);
+    let escalating = make(json!(["konklav.admin"])).await;
+    assert_eq!(escalating.code(), "FORBIDDEN", "{:?}", escalating.body);
+    // With konklav:control:all (here, the bootstrap token) it may.
+    let admin = invite(&app, json!({"global_roles": ["konklav.admin"]})).await;
+    assert_eq!(admin.status, StatusCode::CREATED, "{:?}", admin.body);
 }

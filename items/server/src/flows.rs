@@ -354,6 +354,39 @@ async fn recent_own_session(
     Ok(session)
 }
 
+/// A session that may enroll a TOTP factor: a recent own full session
+/// ([`recent_own_session`]), or a partial one whose credential awaits MFA
+/// setup.
+// r[impl authn.mfa.setup]
+// r[impl authn.mfa.partial-factors]
+async fn enrolling_session(
+    state: &AppState,
+    conn: &mut Connection,
+    headers: &HeaderMap,
+) -> Result<Session, ApiError> {
+    let (_, session) = authenticate(state, conn, headers).await?;
+    if session.stage != Stage::Partial {
+        refuse_impersonation(&session)?;
+        require_recent(&session)?;
+        return Ok(session);
+    }
+    if awaits_setup(conn, &session).await? {
+        Ok(session)
+    } else {
+        Err(ApiError::new(ErrorCode::Forbidden, "complete MFA first"))
+    }
+}
+
+/// Whether the credential `session` signed in with awaits MFA setup.
+// r[impl authn.mfa.setup]
+async fn awaits_setup(conn: &mut Connection, session: &Session) -> Result<bool, ApiError> {
+    let Some(id) = session.credential_id else {
+        return Ok(false);
+    };
+    let credential = credentials::get(conn, id).await?;
+    Ok(credential.is_active() && credential.mfa_setup_pending)
+}
+
 /// Lists MFA factors.
 ///
 /// The caller's subject's factors. A partial session sees only the active
@@ -393,7 +426,9 @@ struct TotpEnrollment {
 ///
 /// Registers an inactive TOTP factor, its seed bound to it; activate it
 /// with a code at `POST /v1/mfa/{id}/activate`. Needs a recent,
-/// non-impersonated session.
+/// non-impersonated session, or a partial session whose credential awaits
+/// MFA setup, which completes MFA with the new factor's code at
+/// `POST /v1/login/mfa` instead.
 // r[impl credential.mfa-seed.bound]
 #[utoipa::path(post, path = "/mfa/totp", operation_id = "enroll_totp_factor", tag = "mfa",
     security(("bearer" = [])),
@@ -403,7 +438,7 @@ async fn enroll_totp(
     headers: HeaderMap,
 ) -> Result<Json<TotpEnrollment>, ApiError> {
     let mut conn = state.pool.get().await?;
-    let session = recent_own_session(&state, &mut conn, &headers).await?;
+    let session = enrolling_session(&state, &mut conn, &headers).await?;
     let seed = TotpSecret::generate();
     let id = uuid::Uuid::now_v7();
     let sealed = state
@@ -687,6 +722,8 @@ struct TokenBody {
 /// number of factors is proven, the session becomes an identity session
 /// and gets its refresh token: in the body for a native client, as a
 /// cookie for a browser. Until then the new token is still `partial`.
+/// A credential that awaits MFA setup may also prove one of its subject's
+/// TOTP factors that isn't active yet, which the code then activates.
 #[utoipa::path(post, path = "/login/mfa", operation_id = "complete_mfa", tag = "mfa",
     params(("X-Konklav-Client" = Option<String>, Header, description = "Required for a browser client's session")),
     security(("bearer" = [])),
@@ -707,13 +744,18 @@ async fn complete_mfa(
         ClientKind::Browser => Some(check_browser_request(&state.auth, &headers)?.clone()),
         ClientKind::Native => None,
     };
+    let credential = credentials::get(&mut conn, session.credential()?).await?;
+    // r[impl authn.mfa.setup]
+    let setup = credential.is_active() && credential.mfa_setup_pending;
     let factor = mfa::get(&mut conn, session.subject_id, body.factor_id)
         .await
         .ok()
-        .filter(|f| f.active)
+        .filter(|f| f.active || (setup && matches!(f.data, FactorData::Totp(_))))
         .ok_or_else(invalid_code)?;
     let amr = verify_factor(&state, &mut conn, &factor, &body.code).await?;
-    let credential = credentials::get(&mut conn, session.credential()?).await?;
+    if !factor.active {
+        mfa::activate(&mut conn, factor.id).await?;
+    }
     let required = usize::try_from(credential.mfa_factors_required)
         .unwrap_or(1)
         .max(1);
@@ -732,6 +774,11 @@ async fn complete_mfa(
     // Once MFA is done, browsers get the refresh token as a cookie and
     // native clients in the body.
     let done = session.stage != Stage::Partial;
+    // From now on, the password alone adds no factors.
+    // r[impl authn.mfa.setup]
+    if done && setup {
+        credentials::finish_mfa_setup(&mut conn, credential.id).await?;
+    }
     let (refresh_token, cookies) = match &browser {
         Some(browser) if done => (
             None,

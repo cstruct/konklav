@@ -607,6 +607,8 @@ async fn typed_commands_manage_the_control_plane() {
             metadata: json!({}),
             public_metadata: json!({}),
             sign_up: false,
+            mfa_factors_required: 0,
+            global_roles: Vec::new(),
         })
         .await
         .unwrap();
@@ -700,6 +702,8 @@ fn link_invite() -> konklav_api::CreateInvite {
         metadata: json!({}),
         public_metadata: json!({}),
         sign_up: true,
+        mfa_factors_required: 0,
+        global_roles: Vec::new(),
     }
 }
 
@@ -748,4 +752,72 @@ async fn a_link_invite_is_only_a_token_without_the_login_page() {
     let created = session.create_invite(&link_invite()).await.unwrap();
     let link = session.invite_link(&created.token.unwrap()).await.unwrap();
     assert_eq!(link, None);
+}
+
+// r[verify authn.invite.global-roles]
+// r[verify authn.invite.sign-up-mfa]
+// r[verify authn.mfa.setup.control]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cli_makes_invites_that_require_mfa_and_give_global_roles() {
+    let (app, base) = TestApp::serving(|_, _| {}).await;
+    operator(&app).await;
+    let put = app
+        .control(
+            Method::PUT,
+            "/v1/tenants/root/roles/grafana-viewer",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.body);
+    let store = Arc::new(MemoryStore::default());
+    let mut session = password_login(&base, &store).await;
+    let created = session
+        .create_invite(&konklav_api::CreateInvite {
+            mfa_factors_required: 1,
+            global_roles: vec!["grafana-viewer".into()],
+            ..link_invite()
+        })
+        .await
+        .unwrap();
+    let invite = session
+        .invite(&created.invite_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(invite.mfa_factors_required, 1);
+    assert_eq!(invite.global_roles, ["grafana-viewer"]);
+
+    // The newcomer signs up into a partial session, with the global role.
+    let signed_up = app
+        .post(
+            "/v1/invites/redeem",
+            json!({"token": created.token.unwrap(), "identifier": "new@example.com",
+                   "password": PASSWORD, "sign_up": true}),
+        )
+        .await;
+    assert_eq!(signed_up.status, StatusCode::OK, "{:?}", signed_up.body);
+    assert_eq!(signed_up.body["token_kind"], "partial");
+    let newcomer =
+        konklav_token::decode_claims_unverified(signed_up.body["access_token"].as_str().unwrap())
+            .unwrap()
+            .sub
+            .to_string();
+    let assigned = session.global_assignments(&newcomer).await.unwrap();
+    assert_eq!(assigned.len(), 1, "{assigned:?}");
+
+    // An operator can require MFA of an existing password, set up at the
+    // next sign-in.
+    let subject = session.subject(&newcomer).await.unwrap();
+    let credential = subject.credentials[0].id.to_string();
+    let changed = session
+        .set_mfa_requirement(
+            &credential,
+            &konklav_api::MfaRequirement {
+                mfa_factors_required: 2,
+                mfa_setup_pending: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed.mfa_factors_required, 2);
+    assert!(changed.mfa_setup_pending);
 }
