@@ -6,6 +6,8 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-02
+
 ### Added
 
 - Sign-up invites can require MFA: `mfa_factors_required` on `POST /v1/invites` (with `sign_up`) makes the newcomer's password credential require that many factors. Signing up redeems the invite and starts a partial session in which the newcomer enrolls a TOTP factor (`POST /v1/mfa/totp`) and completes MFA with its code (`POST /v1/login/mfa`), which activates it; the login page leads them through it. `konklav invites create --sign-up --mfa-factors N`.
@@ -311,7 +313,8 @@ First release of Konklav, a standalone identity and access service on PostgreSQL
 
 The `v1` tag holds an earlier prototype backed by Feldera, which is not documented here.
 
-[Unreleased]: https://github.com/cstruct/konklav/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/cstruct/konklav/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/cstruct/konklav/releases/tag/v1.14.0
 [1.13.0]: https://github.com/cstruct/konklav/releases/tag/v1.13.0
 [1.12.0]: https://github.com/cstruct/konklav/releases/tag/v1.12.0
 [1.11.1]: https://github.com/cstruct/konklav/releases/tag/v1.11.1
