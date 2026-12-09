@@ -6,7 +6,7 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
-## [0.15.0] - 2026-12-09
+## [1.15.0] - 2026-12-09
 
 ### Added
 
@@ -19,6 +19,7 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 ### Security
 
 - Requires `serde_json` 1.0.157 or later, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+- Requires `lettre` 0.11.26 or later, which fixes RUSTSEC-2026-0665 to RUSTSEC-2026-0669, among them header and SMTP command injection through line breaks.
 
 ## [1.14.0] - 2026-12-02
 
@@ -327,8 +328,8 @@ First release of Konklav, a standalone identity and access service on PostgreSQL
 
 The `v1` tag holds an earlier prototype backed by Feldera, which is not documented here.
 
-[Unreleased]: https://github.com/cstruct/konklav/compare/v0.15.0...HEAD
-[0.15.0]: https://github.com/cstruct/konklav/releases/tag/v0.15.0
+[Unreleased]: https://github.com/cstruct/konklav/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/cstruct/konklav/releases/tag/v1.15.0
 [1.14.0]: https://github.com/cstruct/konklav/releases/tag/v1.14.0
 [1.13.0]: https://github.com/cstruct/konklav/releases/tag/v1.13.0
 [1.12.0]: https://github.com/cstruct/konklav/releases/tag/v1.12.0
