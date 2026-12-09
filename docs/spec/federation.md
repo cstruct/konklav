@@ -278,7 +278,8 @@ then sign in. Without the configuration it MUST NOT offer a reset link.
 r[oidc.provider.login-page.totp]
 A person signed in on the login page without a login request MUST be able
 to set up an authenticator app (a `totp` MFA factor): the page MUST show
-the factor's seed as text and as its `otpauth://` link, and activate the
+the factor's seed as text, as its `otpauth://` link and as a QR code of
+that link, and activate the
 factor only with a code from it. When the session authenticated too long ago to change
 factors (`authn.mfa.management`), the page MUST ask the person to prove
 their password or a passkey again (step-up) first.

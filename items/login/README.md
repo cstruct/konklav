@@ -86,8 +86,10 @@ Out of scope:
     authenticator-app views
   - `links.ts`: the reset and invite tokens in the address's fragment,
     and keeping an invite's across an identity provider's round trip
+  - `qr.ts`: a QR code encoder for the authenticator app's `otpauth://` link,
+    written here so the page keeps no runtime dependencies
 - `src/*.svelte`: the views (`App`, `SignIn`, `Mfa`, `Confirm`, `RequestAccess`,
-  `Account`, `Totp`, `ResetStart`, `NewPassword`, `InviteConfirm`).
+  `Account`, `Totp`, `Qr`, `ResetStart`, `NewPassword`, `InviteConfirm`).
 
 ## Relationships
 

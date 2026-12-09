@@ -328,7 +328,7 @@ pub async fn claims(
 }
 
 /// The email a credential holds and whether it was verified.
-fn email_of(credential: &Credential) -> Option<(String, bool)> {
+pub(crate) fn email_of(credential: &Credential) -> Option<(String, bool)> {
     match &credential.data {
         CredentialData::EmailLink => Some((credential.identifier.clone(), true)),
         CredentialData::Password(_) => Some((credential.identifier.clone(), false)),

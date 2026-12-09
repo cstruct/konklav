@@ -101,11 +101,13 @@ async fn totp_completes_mfa_for_credentials_that_require_it() {
     assert_eq!(enrolled.status, StatusCode::OK, "{:?}", enrolled.body);
     let secret = enrolled.body["secret"].as_str().unwrap().to_owned();
     let factor = enrolled.body["factor_id"].as_str().unwrap().to_owned();
-    assert!(
-        enrolled.body["uri"]
-            .as_str()
-            .unwrap()
-            .starts_with("otpauth://totp/")
+    // Authenticator apps show the issuer's host and the sign-in's email.
+    assert_eq!(
+        enrolled.body["uri"].as_str().unwrap(),
+        format!(
+            "otpauth://totp/auth.example:{EMAIL}?secret={secret}&issuer=auth.example\
+             &algorithm=SHA1&digits=6&period=30"
+        )
     );
 
     {

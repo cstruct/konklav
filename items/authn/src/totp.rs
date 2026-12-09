@@ -1,4 +1,5 @@
 use hmac::{Hmac, KeyInit, Mac};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use sha1::Sha1;
 
 /// A TOTP seed (RFC 6238: HMAC-SHA1, 30-second steps, 6 digits).
@@ -12,6 +13,15 @@ impl std::fmt::Debug for TotpSecret {
 }
 
 const STEP_SECONDS: i64 = 30;
+
+/// What the Key URI Format's label and issuer escape: everything but
+/// unreserved characters and `@`, which email addresses keep readable.
+const KEY_URI: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~')
+    .remove(b'@');
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 impl TotpSecret {
@@ -57,9 +67,16 @@ impl TotpSecret {
         out
     }
 
-    /// An `otpauth://` URI for QR codes.
+    /// An `otpauth://` URI for QR codes, in the Key URI Format that
+    /// authenticator apps read: the label `issuer:account`, with both parts
+    /// percent-encoded so a colon in either can't move the split, and the
+    /// issuer again as a parameter. `issuer` is what the app shows the
+    /// account under, such as a host name, and `account` tells the person's
+    /// accounts with one issuer apart, such as an email address.
     #[must_use]
     pub fn uri(&self, issuer: &str, account: &str) -> String {
+        let issuer = utf8_percent_encode(issuer, KEY_URI);
+        let account = utf8_percent_encode(account, KEY_URI);
         format!(
             "otpauth://totp/{issuer}:{account}?secret={}&issuer={issuer}&algorithm=SHA1&digits=6&period=30",
             self.to_base32()
@@ -139,6 +156,25 @@ mod tests {
         let step = verify_totp(&secret, &code, 1_234_567_890, None).unwrap();
         assert!(verify_totp(&secret, &code, 1_234_567_890, Some(step)).is_none());
         assert!(verify_totp(&secret, "000000", 1_234_567_890, None).is_none() || code == "000000");
+    }
+
+    #[test]
+    fn uri_escapes_the_label_and_issuer() {
+        assert_eq!(
+            rfc_secret().uri("auth.example.com", "ada@example.com"),
+            "otpauth://totp/auth.example.com:ada@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\
+             &issuer=auth.example.com&algorithm=SHA1&digits=6&period=30"
+        );
+        assert!(
+            rfc_secret()
+                .uri("Acme: Staff", "a b&c")
+                .starts_with("otpauth://totp/Acme%3A%20Staff:a%20b%26c?secret=")
+        );
+        assert!(
+            rfc_secret()
+                .uri("Acme: Staff", "a b&c")
+                .contains("&issuer=Acme%3A%20Staff&")
+        );
     }
 
     #[test]

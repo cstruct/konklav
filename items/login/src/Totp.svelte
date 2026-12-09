@@ -9,6 +9,7 @@
   import { KonklavError, claimsOf, type Konklav } from "./lib/api";
   import { groupedSecret, needsStepUp } from "./lib/flow";
   import { getAssertion, type RequestOptionsJson } from "./lib/webauthn";
+  import Qr from "./Qr.svelte";
 
   interface Factor {
     id: string;
@@ -182,8 +183,10 @@
   {/if}
 {:else}
   <p class="muted">
-    Add this key to your authenticator app. On a phone, open the link instead. Then enter the code the app shows.
+    Scan this QR code with your authenticator app, or type in the key below. On a phone, open the link instead. Then
+    enter the code the app shows.
   </p>
+  <Qr value={step.enrollment.uri} />
   <code class="secret">{grouped(step.enrollment.secret)}</code>
   <p><a href={step.enrollment.uri}>Open in an authenticator app</a></p>
   <form onsubmit={activate}>

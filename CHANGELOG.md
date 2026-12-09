@@ -6,6 +6,18 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+### Added
+
+- The login page shows a QR code of the `otpauth://` link when setting up an authenticator app, so the app can scan it instead of the key being typed in.
+
+### Fixed
+
+- The `otpauth://` link from `POST /v1/mfa/totp` names the issuer's host (`auth.example.com`) instead of the whole issuer URL, and the person's email address instead of their subject id, with both percent-encoded. Authenticator apps split the label at its first colon, so they took `http` as the issuer and listed factors under confusing names. The subject id is still used when no credential holds an email address.
+
+### Security
+
+- Requires `serde_json` 1.0.157 or later, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+
 ## [1.14.0] - 2026-12-02
 
 ### Added
