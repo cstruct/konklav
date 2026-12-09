@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-api"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "chrono",
  "http",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-authn"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3022,7 +3022,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-authz"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "konklav-core",
  "konklav-token",
@@ -3033,7 +3033,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-axum"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "axum",
  "chrono",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-bootstrap"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "csv",
  "facet",
@@ -3072,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-cli"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3101,7 +3101,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-console"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -3119,7 +3119,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-core"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3129,7 +3129,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-examples"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -3153,7 +3153,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-relying"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "ed25519-dalek",
  "hmac 0.13.0",
@@ -3168,7 +3168,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-relying-client"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
@@ -3195,7 +3195,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-server"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -3258,7 +3258,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-sso-example"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3282,7 +3282,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-store"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "chrono",
  "diesel",
@@ -3301,7 +3301,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-test-support"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "diesel",
  "diesel-async",
@@ -3314,7 +3314,7 @@ dependencies = [
 
 [[package]]
 name = "konklav-token"
-version = "0.15.0"
+version = "1.15.0"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -5658,7 +5658,7 @@ dependencies = [
 
 [[package]]
 name = "serde_qs"
-version = "0.15.0"
+version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f3faaf9e727533a19351a43cc5a8de957372163c7d35cc48c90b75cdda13c352"
 dependencies = [
