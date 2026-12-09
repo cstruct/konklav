@@ -460,9 +460,39 @@ async fn enroll_totp(
     .await?;
     Ok(Json(TotpEnrollment {
         factor_id: factor.id,
-        uri: seed.uri(&state.auth.issuer, &session.subject_id.to_string()),
+        uri: seed.uri(
+            &totp_issuer(&state.auth.issuer),
+            &totp_account(&mut conn, &session).await?,
+        ),
         secret: seed.to_base32(),
     }))
+}
+
+/// The name authenticator apps show a TOTP factor under: the issuer's host,
+/// without its port, which reads better and keeps a colon out of the name.
+fn totp_issuer(issuer: &str) -> String {
+    reqwest::Url::parse(issuer)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| issuer.to_owned())
+}
+
+/// The account authenticator apps show a TOTP factor for: the email address
+/// of the credential the session signed in with, else a verified one of the
+/// subject's other credentials, else any; the subject's id without one.
+async fn totp_account(conn: &mut Connection, session: &Session) -> Result<String, ApiError> {
+    let all = credentials::list_for_subject(conn, session.subject_id).await?;
+    let active = || all.iter().filter(|c| c.is_active());
+    let email = active()
+        .filter(|c| Some(c.id) == session.credential_id)
+        .find_map(crate::oidc::email_of)
+        .or_else(|| {
+            active()
+                .filter_map(crate::oidc::email_of)
+                .find(|(_, verified)| *verified)
+        })
+        .or_else(|| active().find_map(crate::oidc::email_of));
+    Ok(email.map_or_else(|| session.subject_id.to_string(), |(email, _)| email))
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]

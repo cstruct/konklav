@@ -10,6 +10,10 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 - The login page shows a QR code of the `otpauth://` link when setting up an authenticator app, so the app can scan it instead of the key being typed in.
 
+### Fixed
+
+- The `otpauth://` link from `POST /v1/mfa/totp` names the issuer's host (`auth.example.com`) instead of the whole issuer URL, and the person's email address instead of their subject id, with both percent-encoded. Authenticator apps split the label at its first colon, so they took `http` as the issuer and listed factors under confusing names. The subject id is still used when no credential holds an email address.
+
 ## [1.14.0] - 2026-12-02
 
 ### Added
