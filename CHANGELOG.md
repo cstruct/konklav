@@ -6,6 +6,10 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+### Added
+
+- The login page shows a QR code of the `otpauth://` link when setting up an authenticator app, so the app can scan it instead of the key being typed in.
+
 ## [1.14.0] - 2026-12-02
 
 ### Added

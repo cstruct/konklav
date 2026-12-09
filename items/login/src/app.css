@@ -90,6 +90,14 @@ p {
   user-select: all;
 }
 
+.qr {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  margin: 0 auto 16px;
+  border-radius: 6px;
+}
+
 form {
   display: grid;
   gap: 12px;

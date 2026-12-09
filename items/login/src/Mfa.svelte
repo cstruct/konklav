@@ -9,6 +9,7 @@
 
   import { KonklavError, type Konklav, type Tokens } from "./lib/api";
   import { groupedSecret, setsUpFactor } from "./lib/flow";
+  import Qr from "./Qr.svelte";
 
   interface Factor {
     id: string;
@@ -137,8 +138,9 @@
 {#if setup}
   <p>Set up an authenticator app</p>
   <p class="muted">
-    This account needs a second factor. Add this key to an authenticator app such as 1Password, Google Authenticator
-    or Authy; on a phone, open the link instead. Then enter the code the app shows.
+    This account needs a second factor. Scan this QR code with an authenticator app such as 1Password, Google
+    Authenticator or Authy, or type in the key below; on a phone, open the link instead. Then enter the code the app
+    shows.
   </p>
 {:else}
   <p class="muted">{more ? "One more step to confirm it's you." : "Confirm it's you with your second factor."}</p>
@@ -149,6 +151,7 @@
 {/if}
 
 {#if setup}
+  <Qr value={setup.uri} />
   <code class="secret">{groupedSecret(setup.secret)}</code>
   <p><a href={setup.uri}>Open in an authenticator app</a></p>
   <form onsubmit={submit}>
