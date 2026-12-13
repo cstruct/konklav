@@ -50,6 +50,9 @@ token.
   - signing keys, with break-glass revocation
   - registered scopes: listing them by owner tenant, kind and state,
     recording and removing one (`konklav:scopes:register`)
+  - the audit log (`konklav:audit:read`): every control-plane change,
+    by actor, id, operation and time; subject and tenant pages link to
+    their own changes
   - batches: a pasted or uploaded batch document, previewed operation by
     operation, then applied all or nothing, with each operation's answer
 - Metadata: subjects, credentials, tenants, memberships, invites, shares

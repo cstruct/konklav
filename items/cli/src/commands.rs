@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand, ValueEnum};
 use konklav_api::{
-    AssignRole, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery, InviteState,
-    MfaRequirement, PutRole, RevokeSessions, SessionFilter, SessionQuery, SubjectKind,
+    AssignRole, AuditQuery, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery,
+    InviteState, MfaRequirement, PutRole, RevokeSessions, SessionFilter, SessionQuery, SubjectKind,
     SubjectQuery, TenantQuery, TenantState,
 };
 use konklav_cli::control::Target;
@@ -91,6 +91,64 @@ pub enum Subjects {
 pub enum Kind {
     Human,
     Service,
+}
+
+#[derive(Subcommand)]
+pub enum Audit {
+    /// List audit records, newest first.
+    List {
+        /// Only changes by this operator's subject.
+        #[arg(long)]
+        actor: Option<String>,
+        /// Only records naming this id, in their path or as created.
+        #[arg(long)]
+        target: Option<String>,
+        /// Only this operation, such as `PUT /v1/subjects/{id}`.
+        #[arg(long)]
+        operation: Option<String>,
+        /// Only records written at or after this time (RFC 3339).
+        #[arg(long)]
+        since: Option<String>,
+        /// Only records written before this time (RFC 3339).
+        #[arg(long)]
+        until: Option<String>,
+        #[command(flatten)]
+        page: Page,
+    },
+}
+
+const AUDIT: [(&str, &str); 5] = [
+    ("WHEN", "recorded_at"),
+    ("ACTOR", "actor"),
+    ("OPERATION", "operation"),
+    ("PATH", "path"),
+    ("CREATED", "created"),
+];
+
+pub async fn audit(session: &mut Session, json: bool, command: Audit) -> Result<ExitCode> {
+    match command {
+        Audit::List {
+            actor,
+            target,
+            operation,
+            since,
+            until,
+            page,
+        } => {
+            let query = AuditQuery {
+                actor: parse(actor.as_deref(), "--actor")?,
+                target,
+                operation,
+                since: time(since.as_deref(), "--since")?,
+                until: time(until.as_deref(), "--until")?,
+                before: parse(page.before.as_deref(), "--before")?,
+                limit: page.limit,
+            };
+            let found = session.audit(&query).await?;
+            show(json, &found, |v| paged(v, "records", &AUDIT))?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -316,6 +374,19 @@ fn parse<T: std::str::FromStr>(value: Option<&str>, what: &str) -> Result<Option
             value
                 .parse()
                 .map_err(|_| Error::usage(format!("{what} isn't an id: {value:?}")))
+        })
+        .transpose()
+}
+
+/// An RFC 3339 time from a flag.
+fn time(value: Option<&str>, what: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>> {
+    value
+        .map(|value| {
+            value.parse().map_err(|_| {
+                Error::usage(format!(
+                    "{what} isn't an RFC 3339 time, such as 2026-12-01T00:00:00Z: {value:?}"
+                ))
+            })
         })
         .transpose()
 }

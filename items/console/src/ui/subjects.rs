@@ -179,6 +179,7 @@ pub fn SubjectPage() -> impl IntoView {
     view! {
         <p><A href="/subjects">"← Subjects"</A></p>
         <h1>"Subject " <code>{id}</code></h1>
+        <p><A href=move || format!("/audit?target={}", id.get())>"Changes to this subject in the audit log →"</A></p>
         <Gated capability=Capability::Subjects>
             <SubjectDetails id erased/>
         </Gated>

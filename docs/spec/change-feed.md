@@ -29,6 +29,7 @@ The change feed MUST include at least these event kinds:
 - `access_request.changed`
 - `subject.changed`
 - `break_glass.used`
+- `audit.recorded`
 
 r[feed.self-contained-session]
 `session.changed` events MUST carry enough state (session id, version,

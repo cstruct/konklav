@@ -179,6 +179,7 @@ pub fn TenantPage() -> impl IntoView {
             <TenantShares tenant=id/>
         </Gated>
         <p><A href=move || format!("/authz?tenant={}", id.get())>"Roles of this tenant →"</A></p>
+        <p><A href=move || format!("/audit?target={}", id.get())>"Changes to this tenant in the audit log →"</A></p>
     }
 }
 

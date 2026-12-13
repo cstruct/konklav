@@ -29,6 +29,7 @@ pub const IMPORT: &str = "konklav:import";
 pub const CLIENTS: &str = "konklav:clients:manage";
 pub const DELIVERY_READ: &str = "konklav:delivery:read";
 pub const SCOPES_REGISTER: &str = "konklav:scopes:register";
+pub const AUDIT_READ: &str = "konklav:audit:read";
 /// A tenant capability, not a control-plane one: granted through tenant
 /// roles, it holds in that tenant (`authz.tenant-capability`).
 pub const TENANT_INVITE: &str = "konklav:tenant:invite";
@@ -105,6 +106,9 @@ pub(crate) struct Operator {
     pub(crate) all: bool,
     /// The operator's subject; `None` for the bootstrap token.
     pub(crate) subject: Option<SubjectId>,
+    /// The session the operator called with; `None` for the bootstrap
+    /// token.
+    pub(crate) session: Option<konklav_core::SessionId>,
 }
 
 impl Operator {

@@ -576,6 +576,30 @@ pub struct RegisteredScopePage {
     pub next: Option<Scope>,
 }
 
+/// A control-plane change that succeeded.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AuditRecord {
+    pub id: String,
+    pub recorded_at: String,
+    /// `None` for the bootstrap token.
+    pub actor: Option<String>,
+    pub session: Option<String>,
+    /// Method and route, such as `PUT /v1/subjects/{id}`.
+    pub operation: String,
+    pub path: String,
+    #[serde(default)]
+    pub targets: std::collections::BTreeMap<String, String>,
+    pub created: Option<String>,
+    pub status: u16,
+    pub batch: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AuditPage {
+    pub records: Vec<AuditRecord>,
+    pub next: Option<String>,
+}
+
 /// One operation's answer in a committed batch.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BatchResult {

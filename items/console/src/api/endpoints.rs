@@ -414,6 +414,32 @@ pub fn remove_registered_scope(kind: &str, id: &str) -> Request {
     )
 }
 
+// --- Audit -------------------------------------------------------------------
+
+/// Which audit records to list; blank fields don't filter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuditFilter {
+    pub actor: String,
+    pub target: String,
+    pub operation: String,
+    /// RFC 3339.
+    pub since: String,
+    /// RFC 3339.
+    pub until: String,
+}
+
+/// Audit records, newest first, matching `filter`.
+#[must_use]
+pub fn audit(filter: &AuditFilter, before: Option<&str>) -> Request {
+    Request::control(Method::Get, "/audit")
+        .query("actor", Some(&filter.actor))
+        .query("target", Some(&filter.target))
+        .query("operation", Some(&filter.operation))
+        .query("since", Some(&filter.since))
+        .query("until", Some(&filter.until))
+        .query("before", before)
+}
+
 // --- Batch -------------------------------------------------------------------
 
 /// Applies a batch document (`{"operations": [...]}`) as given.
@@ -958,6 +984,19 @@ mod tests {
         assert_eq!(
             revoke_share("s1", "owner").body.unwrap(),
             json!({"by": "owner"})
+        );
+    }
+
+    #[test]
+    fn the_audit_log_is_filtered_by_what_is_given() {
+        let filter = AuditFilter {
+            target: "t1".into(),
+            operation: "PUT /v1/tenants/{id}".into(),
+            ..AuditFilter::default()
+        };
+        assert_eq!(
+            audit(&filter, Some("a1")).url(),
+            "/control/v1/audit?target=t1&operation=PUT%20%2Fv1%2Ftenants%2F%7Bid%7D&before=a1"
         );
     }
 

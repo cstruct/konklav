@@ -20,10 +20,12 @@ pub enum Capability {
     Clients,
     /// Recording relying systems' scopes.
     Scopes,
+    /// Reading the audit log.
+    Audit,
 }
 
 impl Capability {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Subjects,
         Self::Erase,
         Self::Tenants,
@@ -33,6 +35,7 @@ impl Capability {
         Self::Clients,
         Self::Keys,
         Self::Scopes,
+        Self::Audit,
     ];
 
     /// The `konklav:` action that grants it.
@@ -48,6 +51,7 @@ impl Capability {
             Self::Invites => "konklav:invites:manage",
             Self::Clients => "konklav:clients:manage",
             Self::Scopes => "konklav:scopes:register",
+            Self::Audit => "konklav:audit:read",
         }
     }
 
@@ -64,6 +68,7 @@ impl Capability {
             Self::Invites => "Inviting people by email or link",
             Self::Clients => "OIDC clients",
             Self::Scopes => "Registered scopes",
+            Self::Audit => "Reading the audit log",
         }
     }
 }

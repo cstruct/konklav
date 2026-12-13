@@ -80,6 +80,24 @@ pub async fn login_attempts(
     .await?)
 }
 
+/// Deletes audit records written before `before`.
+// r[impl retention.audit]
+pub async fn audit_records(
+    conn: &mut AsyncPgConnection,
+    before: DateTime<Utc>,
+    batch: i64,
+) -> StoreResult<usize> {
+    Ok(diesel::sql_query(
+        "delete from audit_record where id in (
+             select id from audit_record where recorded_at < $1 limit $2
+         )",
+    )
+    .bind::<Timestamptz, _>(before)
+    .bind::<BigInt, _>(batch)
+    .execute(conn)
+    .await?)
+}
+
 /// Deletes remembered batch answers whose idempotency keys expired.
 // r[impl retention.batch-results]
 pub async fn batch_results(

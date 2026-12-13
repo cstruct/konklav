@@ -145,6 +145,45 @@ A row version MUST be deleted once history's configured retention has
 passed since it stopped being current. A current row version MUST NOT be
 deleted, however old.
 
+r[retention.audit]
+An audit record MUST be deleted once the configured audit retention, 365
+days unless configured otherwise, has passed since it was written.
+
+## Audit
+
+r[audit.record]
+Every control-plane request that changes something and succeeds, alone or
+as one operation of a batch, MUST write one audit record in the transaction
+that makes the change. A request that fails, or that only reads, MUST NOT
+write one.
+
+r[audit.fields]
+An audit record MUST hold its id, when it was written, the actor (the
+operator's subject and session, or neither for the bootstrap token), the
+operation as its method and route, the path called and the ids that path
+names, the id of what the request created when its answer names one, the
+answer's status, and the batch it was part of, if any. It MUST NOT hold a
+request or answer body.
+
+r[audit.append-only]
+An audit record MUST NOT change once written, and only retention
+(`retention.audit`) MUST delete it.
+
+r[audit.read]
+The control plane MUST list audit records, newest first and a page at a
+time, optionally only one actor's, those naming one id, those of one
+operation, or those written in a time range. Listing MUST need the
+`konklav:audit:read` capability or `konklav:control:all`.
+
+r[audit.event]
+When configuration asks for it, writing an audit record MUST also append an
+`audit.recorded` event carrying the record, in the same transaction.
+
+r[audit.erasure]
+Erasing a subject MUST keep the audit records that name it, as actor or as
+target. They hold only ids, and the subject's id is what its tombstone
+keeps (`subject.erasure.tombstone`), so no personal data remains in them.
+
 ## History
 
 r[history.config]

@@ -492,6 +492,60 @@ class SigningKeys(_Resource[M]):
         return self._do(Call("POST", path("signing-keys", kid, "revoke")))
 
 
+class Audit(_Resource[M]):
+    """The audit log: one record for each control-plane change that
+    succeeded. Reading it needs `konklav:audit:read`."""
+
+    @operation("list_audit_records")
+    def list(
+        self: Audit[Direct],
+        *,
+        actor: str | None = None,
+        target: str | None = None,
+        operation: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        before: str | None = None,
+        limit: int | None = None,
+    ) -> types.AuditPage:
+        """Records, newest first, optionally only `actor`'s, those naming the
+        id `target`, those of `operation` (such as
+        `"PUT /v1/subjects/{id}"`), or those written from `since` until
+        `until` (RFC 3339)."""
+        params = {
+            "actor": actor,
+            "target": target,
+            "operation": operation,
+            "since": since,
+            "until": until,
+            "before": before,
+            "limit": limit,
+        }
+        return cast(types.AuditPage, self._direct._get(path("audit"), params))
+
+    def iter(
+        self: Audit[Direct],
+        *,
+        actor: str | None = None,
+        target: str | None = None,
+        operation: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int | None = None,
+    ) -> Iterator[types.AuditRecord]:
+        """Every matching record, page after page."""
+        params = {
+            "actor": actor,
+            "target": target,
+            "operation": operation,
+            "since": since,
+            "until": until,
+            "limit": limit,
+        }
+        for record in self._direct._pages(path("audit"), "records", params):
+            yield cast(types.AuditRecord, record)
+
+
 class Catalog(_Resource[M]):
     @operation("get_catalog")
     def get(self: Catalog[Direct]) -> types.CatalogDocument:

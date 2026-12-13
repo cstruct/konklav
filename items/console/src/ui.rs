@@ -8,6 +8,7 @@
 
 mod access_requests;
 mod app;
+mod audit;
 mod authz;
 mod batch;
 mod clients;

@@ -629,6 +629,24 @@ async fn typed_commands_manage_the_control_plane() {
     let revoked = session.revoke_invite(&invite).await.unwrap();
     assert_eq!(revoked.state, InviteState::Revoked);
 
+    // The audit log names the operator and what they revoked.
+    let audit = session
+        .audit(&konklav_api::AuditQuery {
+            target: Some(invite.clone()),
+            ..konklav_api::AuditQuery::default()
+        })
+        .await
+        .unwrap();
+    let operations: Vec<_> = audit.records.iter().map(|r| r.operation.as_str()).collect();
+    assert_eq!(
+        operations,
+        ["POST /v1/invites/{id}/revoke", "POST /v1/invites"]
+    );
+    assert_eq!(
+        audit.records[0].actor.map(|a| a.to_string()).as_deref(),
+        Some(operator_id.as_str())
+    );
+
     // Sessions: the operator's other session goes, this one stays.
     let other = app.login(EMAIL, PASSWORD).await;
     let other_id = other.body["session_id"].as_str().unwrap().to_owned();

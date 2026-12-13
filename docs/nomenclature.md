@@ -686,6 +686,14 @@ Terms are introduced in dependency order: each definition only uses terms define
 - `history horizon`
   - The earliest time history can answer for: when history was enabled, or its retention ago, whichever is later.
 
+- `audit record`
+  - One entry of the audit log: a control-plane change that succeeded, with its `actor`, operation, the ids it touched, and when.
+  - Written in the transaction that made the change, never changed afterwards, and deleted only by retention.
+  - Holds ids, never request or response bodies, so it holds no secret and, after erasure, no personal data.
+
+- `actor`
+  - Who made a change an audit record describes: an operator's subject and session, or the bootstrap token.
+
 - `sweeper`
   - The background task that deletes what retention allows, in bounded batches, and erases delivery material from stored events once its challenge has expired.
   - Only one instance's sweeper runs at a time.

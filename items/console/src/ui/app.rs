@@ -8,7 +8,7 @@ use leptos_router::path;
 use super::common::{ConfirmDialog, Id, Loading, Mark};
 use super::console::{Console, Phase, use_console};
 use super::{
-    access_requests, authz, batch, clients, home, invites, keys, passkeys, sessions, shares,
+    access_requests, audit, authz, batch, clients, home, invites, keys, passkeys, sessions, shares,
     sign_in, subjects, tenants,
 };
 use crate::grants::Capability;
@@ -92,6 +92,7 @@ fn Shell() -> impl IntoView {
                 <NavLink href="/invites" label="Invites" capability=Capability::Invites/>
                 <NavLink href="/clients" label="OIDC clients" capability=Capability::Clients/>
                 <NavLink href="/keys" label="Signing keys" capability=Capability::Keys/>
+                <NavLink href="/audit" label="Audit log" capability=Capability::Audit/>
                 <A href="/batch">"Batch"</A>
             </nav>
             <main class="page">
@@ -114,6 +115,7 @@ fn Shell() -> impl IntoView {
                     <Route path=path!("/clients/:id") view=clients::ClientPage/>
                     <Route path=path!("/keys") view=keys::Keys/>
                     <Route path=path!("/batch") view=batch::Batch/>
+                    <Route path=path!("/audit") view=audit::Audit/>
                     <Route path=path!("/passkeys") view=passkeys::Passkeys/>
                 </Routes>
             </main>

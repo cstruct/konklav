@@ -17,6 +17,7 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - `login_page.logo_file`, `favicon_file` and `accent_color` brand the login page. The server reads the files at startup, refuses to start when one can't be read, is over 512 KiB or isn't an image type the page shows, and serves them at `/login/brand/logo` and `/login/brand/favicon`.
 - The login page speaks the first of the browser's preferred languages it has: English and, new, Swedish.
 - `GET /v1/credentials` lists the caller's active credentials with the email address, phone number or identity provider each signs in with, and how many MFA factors each requires. Never a secret.
+- An audit log of the control plane. Every change that succeeds, alone or in a batch, writes an audit record in its own transaction: the operator's subject and session (none for the bootstrap token), the method and route, the path and the ids it names, what it created, the status and the batch. Records hold no request or answer bodies, never change, and are kept for `retention.audit_days` (365). `GET /v1/audit` lists them by `actor`, `target`, `operation`, `since` and `until`, and needs the new `konklav:audit:read` capability. `audit.events` also puts each on the change feed as `audit.recorded`, for a SIEM. `konklav audit list`, the Python control-plane client's `audit.list` and `iter`, and the console's Audit log page read it.
 - `GET /v1/registered-scopes` lists registered scopes, active and removed, in kind and id order, optionally only one tenant's, one kind or one state, a page at a time (`after_kind` and `after_id`). It needs `konklav:scopes:register`. The Python control-plane client has `registered_scopes.list` and `iter`.
 - `GET /v1/invites` also filters by `state` and by `email`, and `konklav invites list` takes `--state` and `--email`; the Python control-plane client's `invites.list` and `iter` take `state` and `email`.
 - Each subject `GET /v1/subjects` lists carries `identifiers`: the login identifiers of its active passwords, email links, phone codes and secret keys. `konklav subjects list` shows them.
@@ -35,6 +36,10 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - The console's forms keep their button disabled until required fields are filled, say "Saved." when a save succeeds and show failures beside the form that failed. Explaining a subject's entitlements waits for the form to be submitted instead of asking Konklav on every keystroke.
 - The console confirms destructive actions in its own dialog, which says what ends; break-glass marking now asks too, and revoking sessions by filter names the filter and how many sessions match.
 - The console has copy buttons on ids and one-time secrets, labels times as UTC with the local time on hover, shows keyboard focus, folds its navigation into a menu on narrow screens, and remembers a light, dark or system colour scheme.
+
+### Upgrading
+
+- New migration: `add_audit_records`, which adds the audit log and the `konklav:audit:read` capability.
 
 ## [1.15.0] - 2026-12-09
 

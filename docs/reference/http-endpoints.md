@@ -350,6 +350,7 @@ covers the same operations.
 | `POST` | `/v1/sessions/revoke` | Revokes the sessions matching a filter. | `konklav:sessions:manage` |
 | `GET` | `/v1/sessions/{id}` | Gets a session. | `konklav:sessions:manage` |
 | `GET` | `/v1/signing-keys` | Lists signing keys. | `konklav:keys:manage` |
+| `GET` | `/v1/audit` | Lists audit records, newest first, by `actor`, `target` (an id the record names), `operation`, `since` and `until`. Every control-plane change that succeeds writes one, in its transaction. | `konklav:audit:read` |
 | `POST` | `/v1/signing-keys/{kid}/revoke` | Revokes a signing key. | `konklav:keys:manage` |
 
 ### Authorization

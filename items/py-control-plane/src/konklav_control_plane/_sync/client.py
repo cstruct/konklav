@@ -62,6 +62,7 @@ class ControlPlaneClient:
     oidc_clients: resources.OidcClients[Direct]
     imports: resources.Imports[Direct]
     batches: resources.Batches[Direct]
+    audit: resources.Audit[Direct]
 
     # r[impl item.py-control-plane.injectable-http]
     # r[impl item.py-control-plane.explicit-config]
@@ -101,6 +102,7 @@ class ControlPlaneClient:
         self.invites = resources.Invites(self)
         self.oidc_clients = resources.OidcClients(self)
         self.imports = resources.Imports(self)
+        self.audit = resources.Audit(self)
         self.batches = resources.Batches(self)
 
     def batch(self, *, idempotency_key: str | None = None, idempotency_seconds: int | None = None) -> Batch:

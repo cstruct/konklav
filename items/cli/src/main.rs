@@ -55,6 +55,9 @@ enum Command {
     /// List, show and revoke sessions.
     #[command(subcommand)]
     Sessions(commands::Sessions),
+    /// Read the audit log of control-plane changes.
+    #[command(subcommand)]
+    Audit(commands::Audit),
     /// Explain why a subject may or may not do an action.
     Explain(commands::Explain),
     /// Apply batches of writes.
@@ -164,6 +167,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                 Command::Assignments(c) => commands::assignments(&mut session, json, c).await,
                 Command::Sessions(c) => commands::sessions(&mut session, json, c).await,
                 Command::Explain(c) => commands::explain(&mut session, json, c).await,
+                Command::Audit(c) => commands::audit(&mut session, json, c).await,
                 Command::Batch(c) => commands::batch(&mut session, json, c).await,
                 Command::Login(_) | Command::Logout | Command::Whoami | Command::Api(_) => {
                     unreachable!("handled above")

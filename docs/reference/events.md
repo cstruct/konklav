@@ -49,6 +49,7 @@ fields you don't read. The relying core does the same.
 | [`access_request.changed`](#access_requestchanged) | An access request is made or decided | Every service principal |
 | [`subject.changed`](#subjectchanged) | A subject's state changes | Every service principal |
 | [`break_glass.used`](#break_glassused) | A session starts with a break-glass credential | Every service principal |
+| [`audit.recorded`](#auditrecorded) | A control-plane change succeeds, when `audit.events` is on | Every service principal |
 
 These are the kinds `r[feed.kinds]` requires. `subject.changed` serves
 federation peering, and `break_glass.used` is the audit trail
@@ -275,6 +276,25 @@ Emitted when a session starts with a break-glass credential
 | `credential` | credential id | The break-glass credential used. |
 | `kind` | string | The credential's kind. |
 | `session` | session id | The session started. |
+
+### `audit.recorded`
+
+Emitted only when `audit.events` is on, with each audit record, in the
+transaction of the change it records (`r[audit.event]`). It is the record
+as `GET /v1/audit` lists it: for shipping the audit log to a SIEM.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | The record's id. |
+| `recorded_at` | RFC 3339 time | When the change committed. |
+| `actor` | subject id or `null` | The operator; `null` for the bootstrap token. |
+| `session` | session id or `null` | The operator's session. |
+| `operation` | string | Method and route, such as `PUT /v1/subjects/{id}`. |
+| `path` | string | The path called. |
+| `targets` | object | The ids the path names, by parameter name. |
+| `created` | string or `null` | The id of what the change created, when its answer named one. |
+| `status` | integer | The answer's HTTP status. |
+| `batch` | uuid or `null` | The batch the change was part of. |
 
 ### Metadata capabilities
 

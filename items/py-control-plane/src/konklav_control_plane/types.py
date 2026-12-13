@@ -1389,6 +1389,42 @@ Who a role is assigned to.
 """
 
 
+class AuditRecord(TypedDict):
+    """
+    A control-plane change that succeeded: who made it, what it was, and the
+    ids it touched. Never a request or answer body.
+    """
+
+    actor: SubjectId | None
+    batch: str | None
+    """
+    The batch the change was part of, if any.
+    """
+    created: str | None
+    """
+    The id of what the request created, when its answer named one.
+    """
+    id: str
+    operation: str
+    """
+    The method and route, such as `PUT /v1/subjects/{id}`.
+    """
+    path: str
+    """
+    The path called.
+    """
+    recorded_at: str
+    session: SessionId | None
+    status: int
+    """
+    The answer's HTTP status.
+    """
+    targets: dict[str, str]
+    """
+    The ids the path names, by parameter name.
+    """
+
+
 class Batch(TypedDict):
     """
     Control-plane operations to apply in order, all or nothing.
@@ -2455,6 +2491,15 @@ class WrittenShare(ShareTerms):
     state: ShareState
     updated_at: str
     cursor: NotRequired[Cursor | None]
+
+
+class AuditPage(TypedDict):
+    """
+    A page of audit records.
+    """
+
+    next: str | None
+    records: list[AuditRecord]
 
 
 class CatalogDocument(TypedDict):

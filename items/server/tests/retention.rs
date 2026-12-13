@@ -16,6 +16,7 @@ fn settings() -> Settings {
         interval: std::time::Duration::from_secs(300),
         // Small, so every kind takes more than one batch.
         batch: 2,
+        audit: Duration::days(365),
     }
 }
 
@@ -310,5 +311,37 @@ async fn passed_claims_are_erased_once_the_session_ends() {
         count(&app, "session").await,
         3,
         "the sessions themselves stay"
+    );
+}
+
+// r[verify retention.audit]
+// r[verify audit.append-only]
+#[tokio::test(flavor = "multi_thread")]
+async fn audit_records_go_after_their_retention_and_never_change() {
+    let app = TestApp::new().await;
+    exec(
+        &app,
+        "insert into audit_record (id, recorded_at, operation, path, status)
+         values (gen_random_uuid(), now() - interval '400 days', 'PUT /v1/x', '/v1/x', 200),
+                (gen_random_uuid(), now() - interval '401 days', 'PUT /v1/x', '/v1/x', 200),
+                (gen_random_uuid(), now() - interval '402 days', 'PUT /v1/x', '/v1/x', 200),
+                (gen_random_uuid(), now() - interval '10 days', 'PUT /v1/y', '/v1/y', 200)",
+    )
+    .await;
+    let mut conn = app.db.pool().get().await.unwrap();
+    let changed = diesel::sql_query("update audit_record set path = '/v1/z'")
+        .execute(&mut conn)
+        .await;
+    assert!(changed.is_err(), "records are append-only");
+    drop(conn);
+    let swept = sweep(&app).await;
+    assert_eq!(swept.audit_records, 3);
+    assert_eq!(
+        count(&app, "audit_record where operation = 'PUT /v1/y'").await,
+        1
+    );
+    assert_eq!(
+        count(&app, "audit_record where operation = 'PUT /v1/x'").await,
+        0
     );
 }
