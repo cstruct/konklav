@@ -308,6 +308,9 @@ fn last_cursor(revoked: &[(Session, Cursor)]) -> Option<Cursor> {
 // --- Subjects ---------------------------------------------------------------
 
 /// Lists subjects.
+///
+/// Each with the login identifiers it signs in with.
+// r[impl subject.list.identifiers]
 #[utoipa::path(get, path = "/subjects", tag = "subjects", params(SubjectQuery),
     responses((status = 200, body = SubjectPage)))]
 async fn list_subjects(
@@ -326,8 +329,16 @@ async fn list_subjects(
     let next = (i64::try_from(subjects.len()) == Ok(limit))
         .then(|| subjects.last().map(|s| s.id))
         .flatten();
+    let ids: Vec<_> = subjects.iter().map(|s| s.id).collect();
+    let mut identifiers = konklav_store::credentials::identifiers_of(&mut conn, &ids).await?;
     Ok(Json(SubjectPage {
-        subjects: subjects.iter().map(transport::subject).collect(),
+        subjects: subjects
+            .iter()
+            .map(|subject| api::ListedSubject {
+                subject: transport::subject(subject),
+                identifiers: identifiers.remove(&subject.id).unwrap_or_default(),
+            })
+            .collect(),
         next,
     }))
 }

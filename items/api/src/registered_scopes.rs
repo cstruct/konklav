@@ -27,6 +27,33 @@ pub struct RegisteredScope {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Which registered scopes to list, in kind and then id order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RegisteredScopeQuery {
+    /// Only scopes owned by this tenant (a UUID, a tenant key or `root`).
+    pub tenant: Option<String>,
+    /// Only scopes of this kind.
+    pub kind: Option<String>,
+    /// Only active or only removed scopes.
+    pub state: Option<RegisteredScopeState>,
+    /// The page after this scope: the previous page's `next.kind`.
+    pub after_kind: Option<String>,
+    /// With `after_kind`: the previous page's `next.id`.
+    pub after_id: Option<String>,
+    pub limit: Option<i64>,
+}
+
+/// A page of registered scopes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct RegisteredScopePage {
+    pub scopes: Vec<RegisteredScope>,
+    /// The last scope of this page, to pass as `after_kind` and `after_id`
+    /// for the next; `null` on the last page.
+    #[schema(required)]
+    pub next: Option<Scope>,
+}
+
 /// Records a scope in a tenant, or replaces its containing scopes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RecordRegisteredScope {

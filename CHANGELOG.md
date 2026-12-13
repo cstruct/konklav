@@ -17,9 +17,12 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - `login_page.logo_file`, `favicon_file` and `accent_color` brand the login page. The server reads the files at startup, refuses to start when one can't be read, is over 512 KiB or isn't an image type the page shows, and serves them at `/login/brand/logo` and `/login/brand/favicon`.
 - The login page speaks the first of the browser's preferred languages it has: English and, new, Swedish.
 - `GET /v1/credentials` lists the caller's active credentials with the email address, phone number or identity provider each signs in with, and how many MFA factors each requires. Never a secret.
+- `GET /v1/registered-scopes` lists registered scopes, active and removed, in kind and id order, optionally only one tenant's, one kind or one state, a page at a time (`after_kind` and `after_id`). It needs `konklav:scopes:register`. The Python control-plane client has `registered_scopes.list` and `iter`.
+- `GET /v1/invites` also filters by `state` and by `email`, and `konklav invites list` takes `--state` and `--email`; the Python control-plane client's `invites.list` and `iter` take `state` and `email`.
+- Each subject `GET /v1/subjects` lists carries `identifiers`: the login identifiers of its active passwords, email links, phone codes and secret keys. `konklav subjects list` shows them.
 - The console lists, shows and revokes invites; changes a credential's MFA requirement, session flags and secret-key slot expiry, offering the expiry right after a rotation; and has pages for each session, access request, OIDC client, invite and share.
 - The console edits metadata on subjects, credentials, tenants, memberships, invites, shares and OIDC clients, saving only what changed and only if no one else changed it since, and filters the subject, tenant, membership and invite lists by metadata.
-- The console lists a tenant's shares, offers, accepts and revokes them, records and removes registered scopes, and applies a pasted or uploaded batch after previewing it.
+- The console lists a tenant's shares, offers, accepts and revokes them, lists, records and removes registered scopes, and applies a pasted or uploaded batch after previewing it.
 
 ### Changed
 

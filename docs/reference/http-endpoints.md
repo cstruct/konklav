@@ -324,7 +324,7 @@ covers the same operations.
 
 | Method | Path | Purpose | Capability |
 |---|---|---|---|
-| `GET` | `/v1/subjects` | Lists subjects. | `konklav:subjects:manage` |
+| `GET` | `/v1/subjects` | Lists subjects, each with the login identifiers its active credentials sign in with. | `konklav:subjects:manage` |
 | `GET` | `/v1/subjects/{id}` | Gets a subject. | `konklav:subjects:manage` |
 | `PUT` | `/v1/subjects/{id}` | Creates a subject. | `konklav:subjects:manage` |
 | `POST` | `/v1/subjects/{id}/disable` | Disables a subject. | `konklav:subjects:manage` |
@@ -390,6 +390,7 @@ covers the same operations.
 
 | Method | Path | Purpose | Capability |
 |---|---|---|---|
+| `GET` | `/v1/registered-scopes` | Lists registered scopes, active and removed, in kind and id order, optionally of one tenant, kind or state; pages with `after_kind` and `after_id`. | `konklav:scopes:register` |
 | `POST` | `/v1/registered-scopes` | Records and removes registered scopes in a batch. | `konklav:scopes:register` |
 | `PUT` | `/v1/registered-scopes/{kind}/{id}` | Records a registered scope. | `konklav:scopes:register` |
 | `DELETE` | `/v1/registered-scopes/{kind}/{id}` | Removes a registered scope. | `konklav:scopes:register` |
@@ -398,7 +399,7 @@ covers the same operations.
 
 | Method | Path | Purpose | Capability |
 |---|---|---|---|
-| `GET` | `/v1/invites` | Lists invites, newest first. | `konklav:invites:manage` |
+| `GET` | `/v1/invites` | Lists invites, newest first, optionally by tenant, `state`, `email` or metadata. | `konklav:invites:manage` |
 | `POST` | `/v1/invites` | Invites someone, optionally to a tenant with `roles`, and with `global_roles` (`konklav:control:all` for one naming a `konklav:` action); a sign-up invite's `mfa_factors_required` makes the newcomer set up MFA when signing up. | `konklav:invites:manage` |
 | `GET` | `/v1/invites/{id}` | Gets an invite, without its token. | `konklav:invites:manage` |
 | `PATCH` | `/v1/invites/{id}/metadata` | Merge-patches an invite's metadata. | `konklav:invites:manage` |

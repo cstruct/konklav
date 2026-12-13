@@ -165,7 +165,9 @@ fn subject_details_round_trip_with_flattened_subjects_and_omitted_credential_par
         },
     ]);
     round_trips::<SubjectDetail>(&detail);
-    round_trips::<SubjectPage>(&json!({"subjects": [subject()], "next": null}));
+    let mut listed = subject();
+    listed["identifiers"] = json!(["ada@example.com"]);
+    round_trips::<SubjectPage>(&json!({"subjects": [listed], "next": null}));
     let mut written = subject();
     written["cursor"] = json!(7);
     round_trips::<Written<konklav_api::Subject>>(&written);

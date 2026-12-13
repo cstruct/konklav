@@ -119,33 +119,13 @@ fn SubjectSearch() -> impl IntoView {
     }
 }
 
-/// The login identifiers of a subject's active credentials, for telling
-/// subjects apart in a list.
-fn identifiers(credentials: &[Credential]) -> String {
-    let mut shown: Vec<&str> = credentials
-        .iter()
-        .filter(|c| c.is_active() && !c.identifier.is_empty() && c.kind != "secret_key")
-        .map(|c| c.identifier.as_str())
-        .collect();
-    shown.dedup();
-    shown.join(", ")
-}
-
 #[component]
 fn SubjectRow(subject: Subject) -> impl IntoView {
-    let console = use_console();
     let inactive = subject.state != "active";
-    // Listings carry no credentials, so each row looks its subject up.
-    let id = subject.id.clone();
-    let detail = LocalResource::new(move || console.call::<SubjectDetail>(endpoints::subject(&id)));
-    let signs_in_as = move || match detail.get() {
-        Some(Ok(detail)) => identifiers(&detail.credentials),
-        _ => String::new(),
-    };
     view! {
         <tr class:revoked=inactive>
             <td><Id id=subject.id.clone() href=format!("/subjects/{}", subject.id)/></td>
-            <td>{signs_in_as}</td>
+            <td>{subject.identifiers.join(", ")}</td>
             <td>{subject.kind}</td>
             <td>{subject.state}</td>
             <td><Time at=subject.created_at/></td>

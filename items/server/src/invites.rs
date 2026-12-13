@@ -526,9 +526,11 @@ async fn request_delivery(
 
 /// Lists invites, newest first.
 ///
-/// Optionally only those to one tenant, or whose metadata matches a filter.
+/// Optionally only those to one tenant or email address, in one state, or
+/// whose metadata matches a filter.
 // r[impl metadata.invites]
 // r[impl metadata.filter]
+// r[impl authn.invite.list-filters]
 #[utoipa::path(get, path = "/invites", tag = "invites", params(InviteQuery),
     responses((status = 200, body = InvitePage)))]
 async fn list_invites(
@@ -539,11 +541,24 @@ async fn list_invites(
     let filter = metadata::filter(query.metadata.as_deref())?;
     let mut conn = db.get().await?;
     let tenant = crate::tenant_refs::require_some(&mut conn, query.tenant.as_deref()).await?;
+    let email = query
+        .email
+        .as_deref()
+        .map(credentials::normalize_identifier);
     let found = challenges::list_invites(
         &mut conn,
-        tenant,
-        filter.as_ref(),
-        false,
+        challenges::InviteFilter {
+            tenant,
+            metadata: filter.as_ref(),
+            link_only: false,
+            email: email.as_deref(),
+            state: query.state.map(|state| match state {
+                InviteState::Pending => challenges::InviteState::Pending,
+                InviteState::Redeemed => challenges::InviteState::Redeemed,
+                InviteState::Revoked => challenges::InviteState::Revoked,
+                InviteState::Expired => challenges::InviteState::Expired,
+            }),
+        },
         query.before,
         limit,
     )
@@ -693,8 +708,17 @@ async fn list_tenant_invites(
     let mut conn = state.pool.get().await?;
     let (_, tenant) = tenant_inviter(&state, &mut conn, &headers, &tenant).await?;
     let limit = query.limit.unwrap_or(50).clamp(1, 500);
-    let found =
-        challenges::list_invites(&mut conn, Some(tenant), None, true, query.before, limit).await?;
+    let found = challenges::list_invites(
+        &mut conn,
+        challenges::InviteFilter {
+            tenant: Some(tenant),
+            link_only: true,
+            ..challenges::InviteFilter::default()
+        },
+        query.before,
+        limit,
+    )
+    .await?;
     let next = (i64::try_from(found.len()) == Ok(limit))
         .then(|| found.last().map(|invite| invite.id))
         .flatten();

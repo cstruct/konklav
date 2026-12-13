@@ -537,7 +537,7 @@ async fn typed_commands_manage_the_control_plane() {
         })
         .await
         .unwrap();
-    assert!(services.subjects.iter().any(|s| s.id == subject.id));
+    assert!(services.subjects.iter().any(|s| s.subject.id == subject.id));
     let found = session
         .subjects(&SubjectQuery {
             identifier: Some(EMAIL.into()),
@@ -545,7 +545,7 @@ async fn typed_commands_manage_the_control_plane() {
         })
         .await
         .unwrap();
-    assert_eq!(found.subjects[0].id.to_string(), operator_id);
+    assert_eq!(found.subjects[0].subject.id.to_string(), operator_id);
     let disabled = session.set_subject_enabled(&id, false).await.unwrap();
     assert_eq!(disabled.state, SubjectState::Disabled);
     session.set_subject_enabled(&id, true).await.unwrap();

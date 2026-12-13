@@ -319,3 +319,93 @@ async fn batches_record_many_scopes_at_once() {
         .await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:?}", refused.body);
 }
+
+// r[verify authz.registered.list]
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_scopes_are_listed_in_kind_and_id_order() {
+    let app = TestApp::new().await;
+    app.control(
+        Method::PUT,
+        "/v1/catalog",
+        Some(json!({
+            "scope_kinds": [
+                {"name": "project"},
+                {"name": "document", "registered": true},
+                {"name": "folder", "registered": true},
+            ],
+        })),
+    )
+    .await;
+    let (first, second) = (tenant(&app).await, tenant(&app).await);
+    for id in ["d-2", "d-1"] {
+        assert!(record(&app, id, &first, &["p-1"]).await.status.is_success());
+    }
+    assert!(record(&app, "d-3", &second, &[]).await.status.is_success());
+    app.control(
+        Method::PUT,
+        "/v1/registered-scopes/folder/f-1",
+        Some(json!({"tenant": first})),
+    )
+    .await;
+    app.control(Method::DELETE, "/v1/registered-scopes/document/d-2", None)
+        .await;
+    let listed = |query: String| {
+        let app = &app;
+        async move {
+            let reply = app
+                .control(Method::GET, &format!("/v1/registered-scopes?{query}"), None)
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+            reply.body
+        }
+    };
+    let names = |page: &Value| -> Vec<String> {
+        page["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                format!(
+                    "{}/{}",
+                    s["kind"].as_str().unwrap(),
+                    s["id"].as_str().unwrap()
+                )
+            })
+            .collect()
+    };
+
+    let all = listed(String::new()).await;
+    assert_eq!(
+        names(&all),
+        ["document/d-1", "document/d-2", "document/d-3", "folder/f-1"]
+    );
+    assert_eq!(all["next"], Value::Null);
+    assert_eq!(
+        all["scopes"][0]["containers"],
+        json!([{"kind": "project", "id": "p-1"}])
+    );
+    assert_eq!(all["scopes"][1]["state"], "removed");
+
+    assert_eq!(
+        names(&listed(format!("tenant={first}&kind=document")).await),
+        ["document/d-1", "document/d-2"]
+    );
+    assert_eq!(
+        names(&listed("state=removed".into()).await),
+        ["document/d-2"]
+    );
+
+    // A page at a time, from where the last one ended.
+    let page = listed("limit=2".into()).await;
+    assert_eq!(page["next"], json!({"kind": "document", "id": "d-2"}));
+    let rest = listed("limit=2&after_kind=document&after_id=d-2".into()).await;
+    assert_eq!(names(&rest), ["document/d-3", "folder/f-1"]);
+    let lone = app
+        .control(
+            Method::GET,
+            "/v1/registered-scopes?after_kind=document",
+            None,
+        )
+        .await;
+    assert_eq!(lone.code(), "INVALID_REQUEST");
+}

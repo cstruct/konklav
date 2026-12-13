@@ -170,6 +170,54 @@ pub async fn list(
         .collect()
 }
 
+/// Which registered scopes [`list_by`] lists.
+#[derive(Debug, Clone, Default)]
+pub struct ScopeFilter<'a> {
+    pub tenant: Option<TenantId>,
+    pub kind: Option<&'a str>,
+    pub state: Option<RegisteredState>,
+}
+
+/// Up to `limit` records matching `filter`, after `after` in kind and id
+/// order.
+// r[impl authz.registered.list]
+pub async fn list_by(
+    conn: &mut AsyncPgConnection,
+    filter: ScopeFilter<'_>,
+    after: Option<&Scope>,
+    limit: i64,
+) -> StoreResult<Vec<RegisteredScope>> {
+    let mut query = registered_scope::table
+        .select(Row::as_select())
+        .order((registered_scope::kind, registered_scope::id))
+        .limit(limit)
+        .into_boxed();
+    if let Some(tenant) = filter.tenant {
+        query = query.filter(registered_scope::tenant_id.eq(uuid::Uuid::from(tenant)));
+    }
+    if let Some(kind) = filter.kind {
+        query = query.filter(registered_scope::kind.eq(kind.to_owned()));
+    }
+    if let Some(state) = filter.state {
+        query = query.filter(registered_scope::state.eq(state.as_str()));
+    }
+    if let Some(after) = after {
+        query = query.filter(
+            registered_scope::kind
+                .gt(after.kind.clone())
+                .or(registered_scope::kind
+                    .eq(after.kind.clone())
+                    .and(registered_scope::id.gt(after.id.clone()))),
+        );
+    }
+    query
+        .load(conn)
+        .await?
+        .into_iter()
+        .map(Row::into_scope)
+        .collect()
+}
+
 /// The records of `scopes` that exist, active or removed.
 pub async fn get_many(
     conn: &mut AsyncPgConnection,

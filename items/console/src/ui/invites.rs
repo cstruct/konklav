@@ -42,6 +42,8 @@ fn InviteSearch(fresh: RwSignal<u32>) -> impl IntoView {
     let query = use_query_map();
     let param = move |key: &str| query.with(|query| query.get(key).unwrap_or_default());
     let tenant = RwSignal::new(param("tenant"));
+    let state = RwSignal::new(param("state"));
+    let email = RwSignal::new(param("email"));
     let metadata = RwSignal::new(param("metadata"));
     let navigate = use_navigate();
     let go = move |before: &str| {
@@ -49,6 +51,8 @@ fn InviteSearch(fresh: RwSignal<u32>) -> impl IntoView {
             "/invites",
             &[
                 ("tenant", &tenant.get_untracked()),
+                ("state", &state.get_untracked()),
+                ("email", &email.get_untracked()),
                 ("metadata", &metadata.get_untracked()),
                 ("before", before),
             ],
@@ -65,9 +69,14 @@ fn InviteSearch(fresh: RwSignal<u32>) -> impl IntoView {
     };
     let page = LocalResource::new(move || {
         fresh.track();
+        let filter = endpoints::InviteFilter {
+            tenant: param("tenant"),
+            state: param("state"),
+            email: param("email"),
+            metadata: param("metadata"),
+        };
         let request = endpoints::invites(
-            &param("tenant"),
-            &param("metadata"),
+            &filter,
             Some(param("before")).filter(|b| !b.is_empty()).as_deref(),
         );
         console.call::<InvitePage>(request)
@@ -77,6 +86,17 @@ fn InviteSearch(fresh: RwSignal<u32>) -> impl IntoView {
     view! {
         <form class="filters" on:submit=search>
             <Field label="Tenant" value=tenant placeholder="any; a UUID, a key or root"/>
+            <label class="field">
+                <span>"State"</span>
+                <select prop:value=move || state.get() on:change=move |ev| state.set(event_target_value(&ev))>
+                    <option value="">"any"</option>
+                    <option value="pending">"pending"</option>
+                    <option value="redeemed">"redeemed"</option>
+                    <option value="revoked">"revoked"</option>
+                    <option value="expired">"expired"</option>
+                </select>
+            </label>
+            <Field label="Email address" value=email placeholder="any"/>
             <Field label="Metadata" value=metadata placeholder=r#"any; such as {"team": "billing"}"#/>
             <button type="submit">"Search"</button>
         </form>

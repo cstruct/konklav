@@ -42,6 +42,9 @@ pub struct Subject {
     /// When the subject was erased, if it was.
     #[serde(default)]
     pub erased_at: Option<String>,
+    /// What it signs in as; only listings carry it.
+    #[serde(default)]
+    pub identifiers: Vec<String>,
     /// An object, opaque to Konklav.
     #[serde(default)]
     pub metadata: Value,
@@ -564,6 +567,13 @@ pub struct RegisteredScope {
     #[serde(default)]
     pub containers: Vec<Scope>,
     pub state: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RegisteredScopePage {
+    pub scopes: Vec<RegisteredScope>,
+    /// The last scope listed, when there may be more.
+    pub next: Option<Scope>,
 }
 
 /// One operation's answer in a committed batch.

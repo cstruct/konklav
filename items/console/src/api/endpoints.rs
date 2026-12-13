@@ -385,6 +385,23 @@ pub fn record_registered_scope(kind: &str, id: &str, tenant: &str, containers: &
     .json(json!({"tenant": tenant.trim(), "containers": containers}))
 }
 
+/// Registered scopes in kind and id order, after `after` (`(kind, id)`),
+/// optionally of one tenant, kind or state.
+#[must_use]
+pub fn registered_scopes(
+    tenant: &str,
+    kind: &str,
+    state: &str,
+    after: Option<(&str, &str)>,
+) -> Request {
+    Request::control(Method::Get, "/registered-scopes")
+        .query("tenant", Some(tenant))
+        .query("kind", Some(kind))
+        .query("state", Some(state))
+        .query("after_kind", after.map(|(kind, _)| kind))
+        .query("after_id", after.map(|(_, id)| id))
+}
+
 #[must_use]
 pub fn remove_registered_scope(kind: &str, id: &str) -> Request {
     Request::control(
@@ -630,12 +647,23 @@ pub fn create_invite(email: &str, tenant: &str, roles: &[String], hours: i64) ->
     Request::control(Method::Post, "/invites").json(body)
 }
 
-/// Invites, newest first, optionally of one tenant or with some metadata.
+/// Which invites to list; blank fields don't filter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InviteFilter {
+    pub tenant: String,
+    pub state: String,
+    pub email: String,
+    pub metadata: String,
+}
+
+/// Invites, newest first, matching `filter`.
 #[must_use]
-pub fn invites(tenant: &str, metadata: &str, before: Option<&str>) -> Request {
+pub fn invites(filter: &InviteFilter, before: Option<&str>) -> Request {
     Request::control(Method::Get, "/invites")
-        .query("tenant", Some(tenant))
-        .query("metadata", Some(metadata))
+        .query("tenant", Some(&filter.tenant))
+        .query("state", Some(&filter.state))
+        .query("email", Some(&filter.email))
+        .query("metadata", Some(&filter.metadata))
         .query("before", before)
 }
 
@@ -890,9 +918,15 @@ mod tests {
 
     #[test]
     fn invites_are_listed_by_tenant_and_metadata() {
+        let filter = InviteFilter {
+            tenant: "acme".into(),
+            state: "pending".into(),
+            metadata: r#"{"team":"x"}"#.into(),
+            ..InviteFilter::default()
+        };
         assert_eq!(
-            invites("acme", r#"{"team":"x"}"#, Some("i1")).url(),
-            "/control/v1/invites?tenant=acme&metadata=%7B%22team%22%3A%22x%22%7D&before=i1"
+            invites(&filter, Some("i1")).url(),
+            "/control/v1/invites?tenant=acme&state=pending&metadata=%7B%22team%22%3A%22x%22%7D&before=i1"
         );
         assert_eq!(revoke_invite("i1").url(), "/control/v1/invites/i1/revoke");
     }
@@ -908,6 +942,10 @@ mod tests {
         assert_eq!(
             remove_registered_scope("project", "p1").method,
             Method::Delete
+        );
+        assert_eq!(
+            registered_scopes("t1", "", "removed", Some(("doc", "a b"))).url(),
+            "/control/v1/registered-scopes?tenant=t1&state=removed&after_kind=doc&after_id=a%20b"
         );
     }
 

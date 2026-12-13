@@ -176,7 +176,7 @@ method but the `GET` ones, `iter`, `explain.decision` and `batches.apply`.
 | `entitlements` | `get`: `GET /subjects/{id}/entitlements` |
 | `explain` | `entitlement`: `GET /subjects/{id}/explain`<br>`decision`: `POST /subjects/{id}/explain-decision` |
 | `shares` | `list`: `GET /tenants/{id}/shares`<br>`get`: `GET /shares/{id}`<br>`offer`: `PUT /shares/{id}`<br>`accept`: `POST /shares/{id}/accept`<br>`revoke`: `POST /shares/{id}/revoke`<br>`patch_metadata`: `PATCH /shares/{id}/metadata` |
-| `registered_scopes` | `change`: `POST /registered-scopes`<br>`record`: `PUT /registered-scopes/{kind}/{id}`<br>`remove`: `DELETE /registered-scopes/{kind}/{id}` |
+| `registered_scopes` | `list`: `GET /registered-scopes`<br>`iter`: every page of `list`<br>`change`: `POST /registered-scopes`<br>`record`: `PUT /registered-scopes/{kind}/{id}`<br>`remove`: `DELETE /registered-scopes/{kind}/{id}` |
 | `access_requests` | `list`: `GET /access-requests`<br>`iter`: every page of `list`<br>`get`: `GET /access-requests/{id}`<br>`approve`: `POST /access-requests/{id}/approve`<br>`deny`: `POST /access-requests/{id}/deny` |
 | `invites` | `create`: `POST /invites`<br>`list`: `GET /invites`<br>`iter`: every page of `list`<br>`get`: `GET /invites/{id}`<br>`revoke`: `POST /invites/{id}/revoke`<br>`patch_metadata`: `PATCH /invites/{id}/metadata` |
 | `oidc_clients` | `list`: `GET /oidc/clients`<br>`get`: `GET /oidc/clients/{id}`<br>`put`: `PUT /oidc/clients/{id}`<br>`disable`: `DELETE /oidc/clients/{id}`<br>`new_secret`: `POST /oidc/clients/{id}/secret`<br>`patch_metadata`: `PATCH /oidc/clients/{id}/metadata` |

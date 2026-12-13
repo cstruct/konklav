@@ -2093,6 +2093,15 @@ class RegisteredScopeChanges(TypedDict):
     changes: list[RegisteredScopeChange]
 
 
+class RegisteredScopePage(TypedDict):
+    """
+    A page of registered scopes.
+    """
+
+    next: Scope | None
+    scopes: list[RegisteredScope]
+
+
 class RevokeShare(TypedDict):
     by: ShareSide
     """
@@ -2332,11 +2341,6 @@ class SubjectDetail(Subject):
     """
 
 
-class SubjectPage(TypedDict):
-    next: SubjectId | None
-    subjects: list[Subject]
-
-
 class Tenant(TypedDict):
     created_at: str
     facts: dict[str, Any]
@@ -2519,6 +2523,18 @@ class ImportSubjects(TypedDict):
     subjects: list[ImportedSubject]
 
 
+class ListedSubject(Subject):
+    """
+    A listed subject, with what it signs in as.
+    """
+
+    identifiers: list[str]
+    """
+    The login identifiers of its active passwords, email links, phone
+    codes and secret keys, distinct and sorted. Never a secret.
+    """
+
+
 class MembershipDetail(Membership):
     """
     A membership with its role assignments.
@@ -2653,6 +2669,11 @@ class Share(ShareTerms):
 
 class ShareList(TypedDict):
     shares: list[Share]
+
+
+class SubjectPage(TypedDict):
+    next: SubjectId | None
+    subjects: list[ListedSubject]
 
 
 class ExplainDecision(TypedDict):

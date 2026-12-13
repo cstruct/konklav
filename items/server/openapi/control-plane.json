@@ -1057,7 +1057,7 @@
           "invites"
         ],
         "summary": "Lists invites, newest first.",
-        "description": "Optionally only those to one tenant, or whose metadata matches a filter.",
+        "description": "Optionally only those to one tenant or email address, in one state, or\nwhose metadata matches a filter.",
         "operationId": "list_invites",
         "parameters": [
           {
@@ -1073,6 +1073,24 @@
             "name": "metadata",
             "in": "query",
             "description": "A JSON object of strings, numbers and booleans: only objects whose\nmetadata has each of its keys at the top level with an equal value.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only invites in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/InviteState"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "description": "Only invites to this email address, normalized as when inviting.",
             "required": false,
             "schema": {
               "type": "string"
@@ -1978,6 +1996,92 @@
       }
     },
     "/v1/registered-scopes": {
+      "get": {
+        "tags": [
+          "registered-scopes"
+        ],
+        "summary": "Lists registered scopes.",
+        "description": "Active and removed, in kind and then id order, optionally only one\ntenant's, one kind or one state.",
+        "operationId": "list_registered_scopes",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "Only scopes owned by this tenant (a UUID, a tenant key or `root`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only scopes of this kind.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only active or only removed scopes.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredScopeState"
+            }
+          },
+          {
+            "name": "after_kind",
+            "in": "query",
+            "description": "The page after this scope: the previous page's `next.kind`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after_id",
+            "in": "query",
+            "description": "With `after_kind`: the previous page's `next.id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredScopePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-konklav-capability": "konklav:scopes:register"
+      },
       "post": {
         "tags": [
           "registered-scopes"
@@ -2629,6 +2733,7 @@
           "subjects"
         ],
         "summary": "Lists subjects.",
+        "description": "Each with the login identifiers it signs in with.",
         "operationId": "list_subjects",
         "parameters": [
           {
@@ -6711,6 +6816,29 @@
           "expired"
         ]
       },
+      "ListedSubject": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Subject"
+          },
+          {
+            "type": "object",
+            "required": [
+              "identifiers"
+            ],
+            "properties": {
+              "identifiers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The login identifiers of its active passwords, email links, phone\ncodes and secret keys, distinct and sorted. Never a secret."
+              }
+            }
+          }
+        ],
+        "description": "A listed subject, with what it signs in as."
+      },
       "Membership": {
         "type": "object",
         "required": [
@@ -7661,6 +7789,33 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RegisteredScopeChange"
+            }
+          }
+        }
+      },
+      "RegisteredScopePage": {
+        "type": "object",
+        "description": "A page of registered scopes.",
+        "required": [
+          "scopes",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Scope",
+                "description": "The last scope of this page, to pass as `after_kind` and `after_id`\nfor the next; `null` on the last page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredScope"
             }
           }
         }
@@ -9076,7 +9231,7 @@
           "subjects": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Subject"
+              "$ref": "#/components/schemas/ListedSubject"
             }
           }
         }

@@ -79,6 +79,26 @@ pub struct Challenge {
     pub metadata: serde_json::Value,
 }
 
+/// Where an invite stands, as listings filter by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InviteState {
+    Pending,
+    Redeemed,
+    Revoked,
+    Expired,
+}
+
+/// Which invites [`list_invites`] lists. `email` is compared as stored,
+/// so it must be normalized already.
+#[derive(Debug, Clone, Default)]
+pub struct InviteFilter<'a> {
+    pub tenant: Option<konklav_core::TenantId>,
+    pub metadata: Option<&'a serde_json::Value>,
+    pub link_only: bool,
+    pub email: Option<&'a str>,
+    pub state: Option<InviteState>,
+}
+
 impl Challenge {
     #[must_use]
     pub fn is_usable(&self, now: DateTime<Utc>) -> bool {
@@ -192,9 +212,7 @@ pub async fn get(conn: &mut AsyncPgConnection, id: uuid::Uuid) -> StoreResult<Ch
 // r[impl metadata.invites]
 pub async fn list_invites(
     conn: &mut AsyncPgConnection,
-    tenant: Option<konklav_core::TenantId>,
-    metadata: Option<&serde_json::Value>,
-    link_only: bool,
+    filter: InviteFilter<'_>,
     before: Option<uuid::Uuid>,
     limit: i64,
 ) -> StoreResult<Vec<Challenge>> {
@@ -203,7 +221,7 @@ pub async fn list_invites(
     let mut query = challenge::table
         .filter(challenge::purpose.eq(Purpose::Invite.as_str()))
         .into_boxed();
-    if let Some(tenant) = tenant {
+    if let Some(tenant) = filter.tenant {
         let mut names = vec![tenant.to_string()];
         if tenant == crate::tenants::ROOT {
             names.push("root".into());
@@ -214,12 +232,35 @@ pub async fn list_invites(
                 .sql(")"),
         );
     }
-    if let Some(metadata) = metadata {
+    if let Some(metadata) = filter.metadata {
         query = query.filter(challenge::metadata.contains(metadata.clone()));
     }
     // A link-only invite has no recipient.
-    if link_only {
+    if filter.link_only {
         query = query.filter(challenge::recipient.eq(""));
+    }
+    if let Some(email) = filter.email {
+        query = query.filter(challenge::recipient.eq(email.to_owned()));
+    }
+    // As `Challenge::is_usable` and the invite's reported state decide; a
+    // revoked invite is also consumed.
+    if let Some(state) = filter.state {
+        let now = Utc::now();
+        query = match state {
+            InviteState::Revoked => query.filter(challenge::revoked_at.is_not_null()),
+            InviteState::Redeemed => query
+                .filter(challenge::consumed_at.is_not_null())
+                .filter(challenge::revoked_at.is_null()),
+            InviteState::Pending => query
+                .filter(challenge::consumed_at.is_null())
+                .filter(challenge::expires_at.gt(now))
+                .filter(challenge::attempts.lt(challenge::max_attempts)),
+            InviteState::Expired => query.filter(challenge::consumed_at.is_null()).filter(
+                challenge::expires_at
+                    .le(now)
+                    .or(challenge::attempts.ge(challenge::max_attempts)),
+            ),
+        };
     }
     if let Some(before) = before {
         query = query.filter(challenge::id.lt(before));

@@ -40,16 +40,16 @@ token.
   - sessions, with a page for each, revoked one at a time or by filter;
     revoking by filter names the filter and, where Konklav can list by it,
     how many active sessions match
-  - invites, by email or link: making one, and listing, viewing and
-    revoking them
+  - invites, by email or link: making one, and listing them by tenant,
+    state, address and metadata, viewing and revoking them
   - access requests: listing them by tenant and state, with a page for
     each, approving one with roles in its tenant, or denying it
     (`konklav:tenants:manage`)
   - OIDC clients, each with its own page: register or replace, issue a
     new secret, disable
   - signing keys, with break-glass revocation
-  - registered scopes: recording and removing one by kind and id
-    (`konklav:scopes:register`); Konklav doesn't list them
+  - registered scopes: listing them by owner tenant, kind and state,
+    recording and removing one (`konklav:scopes:register`)
   - batches: a pasted or uploaded batch document, previewed operation by
     operation, then applied all or nothing, with each operation's answer
 - Metadata: subjects, credentials, tenants, memberships, invites, shares
@@ -281,8 +281,6 @@ Coverage shape:
 - Destructive actions ask for confirmation in a modal `<dialog>`, so
   focus stays in it and Escape cancels, and the confirmation says what
   else ends, such as sessions, tokens or assignments.
-- The subject list carries no credentials, so each row looks its subject
-  up to show what it signs in with: one request per listed subject.
 - Saving an OIDC client's registration sends its metadata as it stands at
   that moment, since a registration replaces the metadata too.
 

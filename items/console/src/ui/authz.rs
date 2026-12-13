@@ -13,7 +13,7 @@ use super::console::use_console;
 use crate::api::endpoints;
 use crate::api::types::{
     ActionExplanation, Assignment, Contribution, DecisionExplanation, Entitlements, Explanation,
-    Role, Template,
+    RegisteredScopePage, Role, Template,
 };
 use crate::grants::Capability;
 
@@ -62,11 +62,12 @@ pub fn Authorization() -> impl IntoView {
     }
 }
 
-/// Records and removes registered scopes. Konklav has no listing of them;
-/// a relying system records its objects as it makes them.
+/// Lists, records and removes registered scopes.
 #[component]
 fn RegisteredScopes() -> impl IntoView {
     let console = use_console();
+    // Bumped after a change, to list the scopes again.
+    let fresh = RwSignal::new(0_u32);
     let kind = RwSignal::new(String::new());
     let id = RwSignal::new(String::new());
     let tenant = RwSignal::new(String::new());
@@ -88,7 +89,9 @@ fn RegisteredScopes() -> impl IntoView {
             &tenant.get_untracked(),
             &containers,
         );
-        console.save(request, error, saved, |_: Value| {});
+        console.save(request, error, saved, move |_: Value| {
+            fresh.update(|n| *n += 1);
+        });
     };
     let remove = move |_| {
         let (kind, id) = (kind.get_untracked(), id.get_untracked());
@@ -98,14 +101,21 @@ fn RegisteredScopes() -> impl IntoView {
             "Remove scope",
         )
         .then(move |_| {
-            console.save(endpoints::remove_registered_scope(&kind, &id), error, saved, |_: Value| {});
+            console.save(endpoints::remove_registered_scope(&kind, &id), error, saved, move |_: Value| {
+                fresh.update(|n| *n += 1);
+            });
         });
     };
     view! {
         <p class="muted">
             "A registered scope is a relying system's object, such as a project, recorded with the tenant that owns it, "
-            "so roles assigned at it and shares of it can be checked. Konklav doesn't list them: name one to record or remove it."
+            "so roles assigned at it and shares of it can be checked."
         </p>
+        <ScopeList fresh edit=move |(k, i, t)| {
+            kind.set(k);
+            id.set(i);
+            tenant.set(t);
+        }/>
         <form class="card" on:submit=record>
             <div class="row">
                 <Field label="Kind" value=kind placeholder="project" required=true/>
@@ -163,6 +173,90 @@ fn Catalog() -> impl IntoView {
             </form>
         }
     })
+}
+
+/// Registered scopes by tenant, kind and state, a page at a time.
+#[component]
+fn ScopeList(
+    fresh: RwSignal<u32>,
+    edit: impl Fn((String, String, String)) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let console = use_console();
+    let tenant = RwSignal::new(String::new());
+    let kind = RwSignal::new(String::new());
+    let state = RwSignal::new("active".to_owned());
+    let filter = RwSignal::new((String::new(), String::new(), "active".to_owned()));
+    // The pages before this one, by where each starts, so "Back" can
+    // return; the last is this page's start.
+    let starts = RwSignal::new(Vec::<Option<(String, String)>>::new());
+    let page = LocalResource::new(move || {
+        fresh.track();
+        let (tenant, kind, state) = filter.get();
+        let after = starts.with(|starts| starts.last().cloned().flatten());
+        console.call::<RegisteredScopePage>(endpoints::registered_scopes(
+            &tenant,
+            &kind,
+            &state,
+            after.as_ref().map(|(k, i)| (k.as_str(), i.as_str())),
+        ))
+    });
+    let search = move |event: SubmitEvent| {
+        event.prevent_default();
+        starts.set(Vec::new());
+        filter.set((
+            tenant.get_untracked(),
+            kind.get_untracked(),
+            state.get_untracked(),
+        ));
+    };
+    view! {
+        <form class="filters" on:submit=search>
+            <Field label="Owner tenant" value=tenant placeholder="any; a UUID or key"/>
+            <Field label="Kind" value=kind placeholder="any"/>
+            <label class="field">
+                <span>"State"</span>
+                <select prop:value=move || state.get() on:change=move |ev| state.set(event_target_value(&ev))>
+                    <option value="active">"active"</option>
+                    <option value="removed">"removed"</option>
+                    <option value="">"any"</option>
+                </select>
+            </label>
+            <button type="submit">"List"</button>
+        </form>
+        {loaded(page, move |page: RegisteredScopePage| {
+            let next = page.next.clone();
+            if page.scopes.is_empty() {
+                return view! { <p class="muted">"No registered scopes match."</p> }.into_any();
+            }
+            view! {
+                <table>
+                    <thead><tr><th>"Scope"</th><th>"Owner tenant"</th><th>"Containing scopes"</th><th>"State"</th><th></th></tr></thead>
+                    <tbody>
+                        {page.scopes.into_iter().map(|scope| {
+                            let picked = (scope.kind.clone(), scope.id.clone(), scope.tenant.clone());
+                            let containers = scope.containers.iter().map(|c| format!("{}/{}", c.kind, c.id)).collect::<Vec<_>>().join(", ");
+                            view! {
+                                <tr class:revoked=scope.state == "removed">
+                                    <td><code>{format!("{}/{}", scope.kind, scope.id)}</code></td>
+                                    <td><Id id=scope.tenant.clone() href=format!("/tenants/{}", scope.tenant)/></td>
+                                    <td>{containers}</td>
+                                    <td>{scope.state.clone()}</td>
+                                    <td><button class="small secondary" on:click=move |_| edit(picked.clone())>"Edit"</button></td>
+                                </tr>
+                            }
+                        }).collect_view()}
+                    </tbody>
+                </table>
+                {next.map(|next| view! {
+                    <button class="secondary" on:click=move |_| starts.update(|s| s.push(Some((next.kind.clone(), next.id.clone()))))>"Next"</button>
+                })}
+            }
+            .into_any()
+        })}
+        {move || (!starts.with(Vec::is_empty)).then(|| view! {
+            <button class="link" on:click=move |_| starts.update(|s| { s.pop(); })>"Back"</button>
+        })}
+    }
 }
 
 const TEMPLATE_EXAMPLE: &str = r#"{

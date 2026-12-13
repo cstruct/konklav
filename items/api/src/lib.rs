@@ -70,7 +70,7 @@ pub use oidc_clients::{
 };
 pub use registered_scopes::{
     RecordRegisteredScope, RegisteredScope, RegisteredScopeBatch, RegisteredScopeChange,
-    RegisteredScopeChanges, RegisteredScopeState,
+    RegisteredScopeChanges, RegisteredScopePage, RegisteredScopeQuery, RegisteredScopeState,
 };
 pub use relying::{
     CheckRequest, CheckResponse, ErasedSubject, ErasedSubjectPage, ErasedSubjectQuery, EventPage,
@@ -85,7 +85,7 @@ pub use shares::{
     OfferShare, RevokeShare, Share, ShareList, ShareQuery, ShareSide, ShareState, ShareTerms,
 };
 pub use subjects::{
-    CreateSubject, MfaFactor, MfaFactorKind, PersonalDataReport, ReportedChallenge,
+    CreateSubject, ListedSubject, MfaFactor, MfaFactorKind, PersonalDataReport, ReportedChallenge,
     ReportedLoginAttempt, Subject, SubjectDetail, SubjectKind, SubjectPage, SubjectQuery,
     SubjectState,
 };
