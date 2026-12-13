@@ -47,11 +47,15 @@ Each code always comes with the same HTTP status.
 Failed sign-in attempts are counted, and once a limit is passed further
 attempts answer `RATE_LIMITED` until enough failures fall out of the window.
 An attempt counts as a failure while it is being checked, so a burst of
-concurrent attempts can't all get through.
+concurrent attempts can't all get through. Each limit has several windows,
+and every window applies. The defaults are below; each limit can be set in
+the [`rate_limits` section](configuration.md#rate_limits-optional) of the
+configuration.
 
-Per login identifier and credential kind, counting password logins (and
-the password checks of step-up and password change), secret-key, passkey
-and phone-code logins, and invite redemptions with an existing account:
+`rate_limits.identifier`: failures per login identifier and credential kind,
+counting password logins (and the password checks of step-up and password
+change), secret-key, passkey and phone-code logins, and invite redemptions
+with an existing account:
 
 | Window | Failures allowed |
 |---|---|
@@ -59,19 +63,41 @@ and phone-code logins, and invite redemptions with an existing account:
 | 1 hour | 60 |
 | 24 hours | 120 |
 
-Per client address, across identifiers, and counting invite-token checks
-too:
+`rate_limits.address`: failures per client address, across identifiers,
+counting invite-token checks too:
 
 | Window | Failures allowed |
 |---|---|
 | 10 minutes | 100 |
 | 24 hours | 1000 |
 
+`rate_limits.codes_sent`: codes and links sent per recipient and purpose
+(email links, phone codes, password resets, emailed MFA codes):
+
+| Window | Sends allowed |
+|---|---|
+| 10 minutes | 5 |
+| 24 hours | 20 |
+
+`rate_limits.totp_failures`: wrong TOTP codes per factor:
+
+| Window | Failures allowed |
+|---|---|
+| 10 minutes | 5 |
+| 24 hours | 20 |
+
+`rate_limits.passkey_login_starts`: passkey logins started per client
+address, whether they then succeed or not:
+
+| Window | Starts allowed |
+|---|---|
+| 10 minutes | 300 |
+| 24 hours | 5000 |
+
 The client address is the connection's or, when the connection comes from
 one of `listen.trusted_proxies`, the last address in `X-Forwarded-For` that
-isn't a trusted proxy. These limits
-are fixed; they aren't configurable. Relying systems rate limit their own
-operations with the relying SDK's rate limits.
+isn't a trusted proxy. Relying systems rate limit their own operations with
+the relying SDK's rate limits.
 
 ## OAuth 2.0 errors
 

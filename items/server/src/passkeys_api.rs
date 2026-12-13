@@ -75,10 +75,6 @@ pub(crate) const PASSKEY_AMR: [&str; 2] = ["swk", "mfa"];
 const CEREMONY_MINUTES: i64 = 5;
 /// Registrations a subject may start per 10 minutes.
 const REGISTRATION_LIMIT: i64 = 10;
-/// Logins one client address may start, per window in seconds. Looser than
-/// the limit on its failed logins: logins that then succeed count too, and
-/// many people can share an address.
-const LOGIN_START_LIMITS: [(i64, i64); 2] = [(10 * 60, 300), (24 * 60 * 60, 5000)];
 const LABEL_MAX: usize = 100;
 
 fn verifier(state: &AppState) -> Result<&Verifier, ApiError> {
@@ -450,12 +446,12 @@ async fn login_options(
     let address = address.key();
     if let Some(address) = &address {
         let now = Utc::now();
-        for (window, limit) in LOGIN_START_LIMITS {
-            let since = now - Duration::seconds(window);
+        for window in &state.auth.rate_limits.passkey_login_starts {
+            let since = now - window.duration();
             let started =
                 challenges::count_since(&mut conn, Purpose::PasskeyLogin, address, None, since)
                     .await?;
-            if started >= limit {
+            if started >= window.limit {
                 return Err(ApiError::new(
                     ErrorCode::RateLimited,
                     "too many requests; try again later",
@@ -528,7 +524,14 @@ async fn login(
         .claimed(&body.credential)
         .map_err(|error| rejected(&error))?;
     let kind = CredentialKind::PublicKey;
-    let attempt = begin_attempt(&mut conn, kind, &claimed.credential_id, address).await?;
+    let attempt = begin_attempt(
+        &mut conn,
+        &state.auth.rate_limits,
+        kind,
+        &claimed.credential_id,
+        address,
+    )
+    .await?;
 
     let credential = credentials::find_active(&mut conn, kind, &claimed.credential_id)
         .await?

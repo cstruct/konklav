@@ -24,6 +24,7 @@ use crate::client_address::ClientAddress;
 use crate::cookies::{Cookie, SameSite};
 use crate::error::{ApiError, ApiJson, ErrorCode};
 use crate::issue::{self, IssuedToken};
+use crate::rate_limits::RateLimits;
 use crate::{AppState, AuthContext, BrowserSettings, dpop, keys, pacing};
 
 /// The routes' `OpenAPI` description, for the subject-facing API document.
@@ -60,12 +61,6 @@ const REFRESH_COOKIE: Cookie = Cookie {
 /// Browser requests to cookie endpoints must carry this header. Setting a
 /// custom header forces a CORS preflight, so other sites cannot send it.
 const CLIENT_HEADER: &str = "x-konklav-client";
-
-/// Failed attempts allowed per login identifier, per window in seconds.
-pub(crate) const RATE_LIMITS: [(i64, i64); 3] = [(10 * 60, 30), (60 * 60, 60), (24 * 60 * 60, 120)];
-/// Failed attempts allowed per client address across identifiers, per
-/// window. Looser than per identifier: many people can share an address.
-pub(crate) const ADDRESS_LIMITS: [(i64, i64); 2] = [(10 * 60, 100), (24 * 60 * 60, 1000)];
 
 // r[impl session.client-kind]
 /// Who receives the session: `browser` clients get the refresh token as an
@@ -228,6 +223,7 @@ impl Attempt {
 // r[impl authn.login.rate-limit]
 pub(crate) async fn begin_attempt(
     conn: &mut Connection,
+    limits: &RateLimits,
     kind: CredentialKind,
     identifier: &str,
     address: ClientAddress,
@@ -236,12 +232,13 @@ pub(crate) async fn begin_attempt(
     let id = login_attempts::begin(conn, kind, identifier, address.as_deref()).await?;
     let now = Utc::now();
     let mut limited = false;
-    for (window, limit) in RATE_LIMITS {
-        let since = now - Duration::seconds(window);
-        limited |= login_attempts::failures_since(conn, kind, identifier, since).await? > limit;
+    for window in &limits.identifier {
+        let since = now - window.duration();
+        limited |=
+            login_attempts::failures_since(conn, kind, identifier, since).await? > window.limit;
     }
     if let Some(address) = &address {
-        limited |= address_limited(conn, address).await?;
+        limited |= address_limited(conn, limits, address).await?;
     }
     if limited {
         login_attempts::forget(conn, id).await?;
@@ -260,13 +257,14 @@ pub(crate) async fn begin_attempt(
 // r[impl authn.invite.token-limits]
 pub(crate) async fn begin_token_attempt(
     conn: &mut Connection,
+    limits: &RateLimits,
     invite: uuid::Uuid,
     address: ClientAddress,
 ) -> Result<Attempt, ApiError> {
     let address = address.key();
     let id = login_attempts::begin_invite_token(conn, invite, address.as_deref()).await?;
     if let Some(address) = &address
-        && address_limited(conn, address).await?
+        && address_limited(conn, limits, address).await?
     {
         login_attempts::forget(conn, id).await?;
         return Err(ApiError::new(
@@ -277,11 +275,15 @@ pub(crate) async fn begin_token_attempt(
     Ok(Attempt { id })
 }
 
-async fn address_limited(conn: &mut Connection, address: &str) -> Result<bool, ApiError> {
+async fn address_limited(
+    conn: &mut Connection,
+    limits: &RateLimits,
+    address: &str,
+) -> Result<bool, ApiError> {
     let now = Utc::now();
-    for (window, limit) in ADDRESS_LIMITS {
-        let since = now - Duration::seconds(window);
-        if login_attempts::address_failures_since(conn, address, since).await? > limit {
+    for window in &limits.address {
+        let since = now - window.duration();
+        if login_attempts::address_failures_since(conn, address, since).await? > window.limit {
             return Ok(true);
         }
     }
@@ -540,7 +542,14 @@ pub(crate) async fn check_password(
     let place = state.auth.hashing_place()?;
     let (attempt, credential, subject) = {
         let mut conn = state.pool.get().await?;
-        let attempt = begin_attempt(&mut conn, kind, identifier, address).await?;
+        let attempt = begin_attempt(
+            &mut conn,
+            &state.auth.rate_limits,
+            kind,
+            identifier,
+            address,
+        )
+        .await?;
         let credential = credentials::find_active(&mut conn, kind, identifier).await?;
         let subject = match &credential {
             Some(credential) => Some(subjects::get(&mut conn, credential.subject_id).await?),
@@ -612,7 +621,14 @@ async fn login_secret_key(
     let place = state.auth.hashing_place()?;
     let (attempt, credential, subject) = {
         let mut conn = state.pool.get().await?;
-        let attempt = begin_attempt(&mut conn, kind, &body.key_id, address).await?;
+        let attempt = begin_attempt(
+            &mut conn,
+            &state.auth.rate_limits,
+            kind,
+            &body.key_id,
+            address,
+        )
+        .await?;
         let credential = credentials::find_active(&mut conn, kind, &body.key_id).await?;
         let subject = match &credential {
             Some(credential) => Some(subjects::get(&mut conn, credential.subject_id).await?),

@@ -246,15 +246,20 @@ async fn id_token_claims(app: &TestApp, token: &str) -> Value {
         .send(Method::GET, "/.well-known/jwks.json", &[], None)
         .await
         .body;
+    verify_id_token(&jwks, token)
+}
+
+/// Verifies an ES256 ID token for the console with the key `jwks` has for
+/// its `kid`, as a client holding that JWKS would.
+fn verify_id_token(jwks: &Value, token: &str) -> Value {
+    let header = jsonwebtoken::decode_header(token).unwrap();
     let ec = jwks["keys"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|k| k["kty"] == "EC")
+        .find(|k| k["kty"] == "EC" && k["kid"].as_str() == header.kid.as_deref())
         .expect("the ID-token key is published");
     let jwk: Jwk = serde_json::from_value(ec.clone()).unwrap();
-    let header = jsonwebtoken::decode_header(token).unwrap();
-    assert_eq!(header.kid.as_deref(), ec["kid"].as_str());
     let mut validation = Validation::new(jsonwebtoken::Algorithm::ES256);
     validation.set_audience(&["console"]);
     validation.set_issuer(&[ISSUER]);
@@ -1751,6 +1756,95 @@ async fn clients_can_get_rs256_id_tokens_when_an_rsa_key_is_configured() {
             .claims;
     assert_eq!(claims["sub"], world.subject);
     assert_eq!(claims["nonce"], "client-nonce");
+}
+
+async fn jwks(app: &TestApp) -> Value {
+    app.send(Method::GET, "/.well-known/jwks.json", &[], None)
+        .await
+        .body
+}
+
+async fn signed_in(world: &World) -> String {
+    let code = authorize(world, &[]).await;
+    let tokens = exchange(world, &code, VERIFIER).await;
+    assert_eq!(tokens.status, StatusCode::OK, "{:?}", tokens.body);
+    tokens.body["id_token"].as_str().unwrap().to_owned()
+}
+
+fn kid(token: &str) -> String {
+    jsonwebtoken::decode_header(token).unwrap().kid.unwrap()
+}
+
+// r[verify oidc.provider.published-keys]
+// r[verify token.keys.publish-public]
+#[tokio::test(flavor = "multi_thread")]
+async fn id_token_keys_rotate_without_failing_clients_that_cache_jwks() {
+    let next = include_str!("fixtures/id-token-key-next.pem");
+    // The next key is published, from its public key alone, before it signs.
+    let mut world = world_with(
+        provider()
+            .with_published_pem(include_str!("fixtures/id-token-key-next.pub.pem"))
+            .unwrap(),
+    )
+    .await;
+    let cached = jwks(&world.app).await;
+    let before = signed_in(&world).await;
+    assert_eq!(kid(&before), provider().jwk.kid);
+    assert_eq!(verify_id_token(&cached, &before)["sub"], world.subject);
+
+    // The next key signs, and the previous one stays published.
+    world.app.restart_with(|auth| {
+        auth.oidc = Some(
+            OpenIdProvider::from_pem(
+                next,
+                LOGIN_URL.into(),
+                format!("{ISSUER}/.well-known/jwks.json"),
+            )
+            .unwrap()
+            .with_published_pem(include_str!("fixtures/id-token-key.pub.pem"))
+            .unwrap(),
+        );
+    });
+    let after = signed_in(&world).await;
+    assert_ne!(kid(&after), kid(&before));
+    // A client still holding the JWKS from before the switch verifies the
+    // new tokens, and one that fetches it afresh verifies the old ones.
+    assert_eq!(verify_id_token(&cached, &after)["sub"], world.subject);
+    let fresh = jwks(&world.app).await;
+    assert_eq!(verify_id_token(&fresh, &before)["sub"], world.subject);
+    assert_eq!(verify_id_token(&fresh, &after)["sub"], world.subject);
+}
+
+// r[verify token.keys.publish-public]
+#[test]
+fn published_id_token_keys_need_only_their_public_half() {
+    let rsa = provider()
+        .with_rsa_pem(include_str!("fixtures/id-token-rsa-key.pem"))
+        .unwrap();
+    let rsa_kid = rsa.jwks()[1].kid.clone();
+    for (pem, kid) in [
+        (
+            include_str!("fixtures/id-token-key.pub.pem"),
+            provider().jwk.kid,
+        ),
+        (ID_TOKEN_KEY, provider().jwk.kid),
+        (
+            include_str!("fixtures/id-token-rsa-key.pub.pem"),
+            rsa_kid.clone(),
+        ),
+        (include_str!("fixtures/id-token-rsa-key.pem"), rsa_kid),
+    ] {
+        assert_eq!(konklav_server::oidc::published_jwk(pem).unwrap().kid, kid);
+    }
+    assert!(
+        konklav_server::oidc::published_jwk(include_str!("fixtures/weak-rsa-key.pem")).is_err()
+    );
+    assert!(konklav_server::oidc::published_jwk("not a key").is_err());
+    // A key already in JWKS isn't published twice.
+    let published = provider()
+        .with_published_pem(include_str!("fixtures/id-token-key.pub.pem"))
+        .unwrap();
+    assert_eq!(published.jwks().len(), 1);
 }
 
 // r[verify oidc.provider.claims]

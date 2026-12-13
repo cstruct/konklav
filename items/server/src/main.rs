@@ -134,9 +134,10 @@ async fn main() -> ExitCode {
         },
         // Validates what `serve` needs, which is every context.
         Command::CheckConfig => match load::<ServeContexts>(&cli) {
-            Ok((_, _, _, tokens, browser, control, _, mfa)) => {
-                let checked = control
-                    .bootstrap_expiry()
+            Ok((listen, _, _, tokens, browser, control, _, mfa)) => {
+                let checked = listen
+                    .rate_limits()
+                    .and_then(|_| control.bootstrap_expiry())
                     .and_then(|_| config::check_deployment(&tokens, &browser, &control, &mfa));
                 if let Err(error) = checked {
                     eprintln!("{error}");
@@ -385,6 +386,8 @@ async fn serve(
     }
     auth.pacing = pacing;
     auth.audit_events = feed.audit_events();
+    auth.rate_limits = listen.rate_limits()?;
+    let auth_limits = auth.rate_limits.clone();
     auth.trusted_proxies
         .clone_from(&listen.listen.trusted_proxies);
     auth.oidc = oidc;
@@ -405,7 +408,7 @@ async fn serve(
     ));
     tokio::spawn(konklav_server::sweeper::sweep_forever(
         pool.clone(),
-        feed.sweeper(),
+        feed.sweeper(&auth_limits),
     ));
     let _pool_gauge = konklav_server::telemetry::metrics::observe_pool(pool.clone());
     let state = AppState {

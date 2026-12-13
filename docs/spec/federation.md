@@ -388,6 +388,12 @@ configured, and a client MUST NOT be registered for one that isn't. JWKS
 MUST publish each key's `alg`, and ID tokens MUST be signed with the
 algorithm the client is registered for.
 
+r[oidc.provider.published-keys]
+ID-token keys MUST rotate as `token.keys.rotation-overlap` requires: an
+operator MUST be able to publish more ID-token public keys in JWKS without
+signing with them, so the next key is published before it signs and the
+previous one stays published until the ID tokens it signed have expired.
+
 r[oidc.provider.tokens]
 Access tokens issued through OIDC MUST be Konklav access tokens with the
 client's audience, so relying systems verify them unchanged. OIDC refresh

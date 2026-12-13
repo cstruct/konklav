@@ -417,6 +417,11 @@ Konklav MUST record:
 - the database pool's connections, by whether they are in use
 - outbound HTTP requests, by operation and outcome
 
+r[telemetry.metrics.buckets]
+Duration histograms MUST be recorded in seconds with bucket boundaries from
+5 milliseconds to 10 seconds, as OpenTelemetry's HTTP semantic conventions
+advise, so the quantiles a backend computes from them are meaningful.
+
 r[telemetry.traces]
 When traces are enabled, spans MUST be exported over OTLP in batches with
 the configured service name and resource attributes. The configured share

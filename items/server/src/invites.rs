@@ -890,7 +890,14 @@ async fn existing_account(
         let Some(existing) = credentials::find_active(&mut conn, kind, email).await? else {
             return Ok(None);
         };
-        let attempt = begin_attempt(&mut conn, kind, &existing.identifier, address).await?;
+        let attempt = begin_attempt(
+            &mut conn,
+            &state.auth.rate_limits,
+            kind,
+            &existing.identifier,
+            address,
+        )
+        .await?;
         (existing, attempt)
     };
     let CredentialData::Password(data) = &existing.data else {
@@ -924,6 +931,7 @@ fn invalid_invite() -> ApiError {
 // r[impl authn.invite.token-limits]
 async fn check_token(
     conn: &mut konklav_store::Connection,
+    limits: &crate::rate_limits::RateLimits,
     token: &str,
     address: ClientAddress,
 ) -> Result<challenges::Challenge, ApiError> {
@@ -932,6 +940,7 @@ async fn check_token(
         .and_then(|(id, secret)| Some((id.parse::<uuid::Uuid>().ok()?, secret)));
     let attempt = begin_token_attempt(
         conn,
+        limits,
         parsed.map_or(uuid::Uuid::nil(), |(id, _)| id),
         address,
     )
@@ -968,7 +977,7 @@ async fn preview_invite(
     ApiJson(body): ApiJson<PreviewRequest>,
 ) -> Result<Json<InvitePreview>, ApiError> {
     let mut conn = state.pool.get().await?;
-    let challenge = check_token(&mut conn, &body.token, address).await?;
+    let challenge = check_token(&mut conn, &state.auth.rate_limits, &body.token, address).await?;
     let state = match invite(challenge.clone()).state {
         InviteState::Pending => PreviewState::Pending,
         InviteState::Redeemed => PreviewState::Redeemed,
@@ -1024,7 +1033,8 @@ async fn redeem_invite(
     }
     let mut conn = state.pool.get().await?;
     let browser = body.session.check(&state, &mut conn, &headers).await?;
-    let challenge = usable(check_token(&mut conn, &body.token, address).await?)?;
+    let challenge =
+        usable(check_token(&mut conn, &state.auth.rate_limits, &body.token, address).await?)?;
     if body.sign_up {
         let identifier = body
             .identifier
@@ -1309,7 +1319,8 @@ async fn redeem_signed_in(
             "only people can redeem invites",
         ));
     }
-    let challenge = usable(check_token(&mut conn, &body.token, address).await?)?;
+    let challenge =
+        usable(check_token(&mut conn, &state.auth.rate_limits, &body.token, address).await?)?;
     if !is_link_only(&challenge) {
         return Err(ApiError::invalid_request(
             "an invite to an address is redeemed with its password, not signed in",

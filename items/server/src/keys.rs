@@ -8,7 +8,7 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
 use chrono::{DateTime, Duration, Utc};
-use ed25519_dalek::pkcs8::DecodePrivateKey;
+use ed25519_dalek::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use konklav_store::signing_keys::{self, SigningKey as StoredKey};
 use konklav_token::{Jwk, JwkSet, Signer};
@@ -25,6 +25,8 @@ pub enum KeyError {
     },
     #[error("{path} is not an unencrypted PKCS#8 PEM Ed25519 private key")]
     Decode { path: String },
+    #[error("{path} is not an Ed25519 public key (SPKI) or unencrypted PKCS#8 private key in PEM")]
+    DecodePublished { path: String },
 }
 
 /// Reads an unencrypted PKCS#8 PEM Ed25519 private key.
@@ -37,6 +39,22 @@ pub fn read_signing_key(path: &Path) -> Result<SigningKey, KeyError> {
     SigningKey::from_pkcs8_pem(&pem).map_err(|_| KeyError::Decode {
         path: path.display().to_string(),
     })
+}
+
+/// Reads a key to publish without signing: an Ed25519 public key (SPKI) or
+/// private key (PKCS#8) in PEM. Only the public half is kept, so a key that
+/// doesn't sign needn't be deployed with its private half.
+// r[impl token.keys.publish-public]
+pub fn read_published_key(path: &Path) -> Result<VerifyingKey, KeyError> {
+    let pem = std::fs::read_to_string(path).map_err(|source| KeyError::Read {
+        path: path.display().to_string(),
+        source,
+    })?;
+    VerifyingKey::from_public_key_pem(&pem)
+        .or_else(|_| SigningKey::from_pkcs8_pem(&pem).map(|key| key.verifying_key()))
+        .map_err(|_| KeyError::DecodePublished {
+            path: path.display().to_string(),
+        })
 }
 
 /// The keys from configuration: the signer and every key to publish
@@ -54,7 +72,10 @@ impl ConfiguredKeys {
         let signer = Signer::new(read_signing_key(signing_key_file)?);
         let mut published = vec![signer.verifying_key()];
         for file in published_key_files {
-            published.push(read_signing_key(file.as_ref())?.verifying_key());
+            let key = read_published_key(file.as_ref())?;
+            if !published.contains(&key) {
+                published.push(key);
+            }
         }
         Ok(Self { signer, published })
     }
@@ -140,11 +161,12 @@ pub async fn jwks(State(state): State<AppState>) -> Result<impl IntoResponse, Ap
 
 #[cfg(test)]
 mod tests {
-    use ed25519_dalek::pkcs8::EncodePrivateKey;
+    use ed25519_dalek::pkcs8::{EncodePrivateKey, EncodePublicKey};
 
     use super::*;
 
     // r[verify token.keys.private-material]
+    // r[verify token.keys.publish-public]
     #[test]
     fn reads_pkcs8_pem_keys_and_rejects_anything_else() {
         let dir = std::env::temp_dir().join(format!("konklav-keys-{}", std::process::id()));
@@ -166,6 +188,24 @@ mod tests {
         assert!(matches!(
             read_signing_key(&dir.join("missing.pem")),
             Err(KeyError::Read { .. })
+        ));
+
+        // A published key may be the private key or its public half alone.
+        let public = dir.join("public.pem");
+        let public_pem = key
+            .verifying_key()
+            .to_public_key_pem(ed25519_dalek::pkcs8::spki::der::pem::LineEnding::default())
+            .unwrap();
+        std::fs::write(&public, public_pem.as_bytes()).unwrap();
+        assert_eq!(read_published_key(&public).unwrap(), key.verifying_key());
+        assert_eq!(read_published_key(&good).unwrap(), key.verifying_key());
+        assert!(matches!(
+            read_signing_key(&public),
+            Err(KeyError::Decode { .. })
+        ));
+        assert!(matches!(
+            read_published_key(&bad),
+            Err(KeyError::DecodePublished { .. })
         ));
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -10,6 +10,14 @@ use std::time::Duration;
 use opentelemetry::metrics::{Counter, Histogram, Meter, ObservableGauge, UpDownCounter};
 use opentelemetry::{KeyValue, global};
 
+/// Bucket boundaries for durations in seconds, from 5 ms to 10 s: the ones
+/// OpenTelemetry's HTTP semantic conventions advise. The SDK's defaults
+/// suit milliseconds and would put nearly every duration in one bucket.
+// r[impl telemetry.metrics.buckets]
+const DURATION_BUCKETS: [f64; 14] = [
+    0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
+];
+
 /// The meter the instruments are created with, from the global provider at
 /// first use.
 fn meter() -> Meter {
@@ -39,6 +47,7 @@ pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             .f64_histogram("http.server.request.duration")
             .with_unit("s")
             .with_description("Duration of HTTP requests")
+            .with_boundaries(DURATION_BUCKETS.to_vec())
             .build(),
         refused: meter
             .u64_counter("konklav.http.refused")
@@ -48,11 +57,13 @@ pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             .f64_histogram("http.client.request.duration")
             .with_unit("s")
             .with_description("Duration of outbound HTTP requests, by operation and outcome")
+            .with_boundaries(DURATION_BUCKETS.to_vec())
             .build(),
         hashing_wait: meter
             .f64_histogram("konklav.hashing.wait")
             .with_unit("s")
             .with_description("Time password hashing waited for a slot")
+            .with_boundaries(DURATION_BUCKETS.to_vec())
             .build(),
         hashing_busy: meter
             .i64_up_down_counter("konklav.hashing.busy")

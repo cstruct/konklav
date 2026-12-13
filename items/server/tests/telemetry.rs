@@ -162,10 +162,30 @@ fn points(collector: &Collector, name: &str) -> Vec<HashMap<String, String>> {
     points
 }
 
+/// The bucket boundaries of histogram `name`.
+fn bounds(collector: &Collector, name: &str) -> Vec<f64> {
+    let requests = collector.metrics.lock().unwrap();
+    requests
+        .iter()
+        .flat_map(|r| &r.resource_metrics)
+        .flat_map(|r| &r.scope_metrics)
+        .flat_map(|s| &s.metrics)
+        .filter(|m| m.name == name)
+        .find_map(|metric| match metric.data.as_ref() {
+            Some(Data::Histogram(histogram)) => histogram
+                .data_points
+                .first()
+                .map(|point| point.explicit_bounds.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 // r[verify telemetry.init]
 // r[verify telemetry.metrics]
 // r[verify telemetry.metrics.requests]
 // r[verify telemetry.metrics.internals]
+// r[verify telemetry.metrics.buckets]
 // r[verify telemetry.traces.requests]
 // r[verify telemetry.traces.outbound]
 // r[verify telemetry.logs.export]
@@ -292,6 +312,15 @@ async fn requests_are_traced_and_measured_without_identifiers() {
         "{requests:?}"
     );
     assert_ne!(points(&collector, "konklav.hashing.wait"), Vec::new());
+    for name in ["http.server.request.duration", "konklav.hashing.wait"] {
+        assert_eq!(
+            bounds(&collector, name),
+            vec![
+                0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0
+            ],
+            "{name} has buckets for seconds"
+        );
+    }
     assert!(
         points(&collector, "konklav.tokens.issued")
             .iter()

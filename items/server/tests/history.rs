@@ -337,6 +337,8 @@ async fn versions_go_once_retention_has_passed_since_they_ended() {
             interval: std::time::Duration::from_secs(300),
             batch: 1,
             audit: Duration::days(365),
+            challenges: konklav_server::rate_limits::RateLimits::default().challenge_window(),
+            attempts: konklav_server::rate_limits::RateLimits::default().attempt_window(),
         },
         Utc::now(),
     )

@@ -17,6 +17,8 @@ fn settings() -> Settings {
         // Small, so every kind takes more than one batch.
         batch: 2,
         audit: Duration::days(365),
+        challenges: konklav_server::rate_limits::RateLimits::default().challenge_window(),
+        attempts: konklav_server::rate_limits::RateLimits::default().attempt_window(),
     }
 }
 

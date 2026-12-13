@@ -24,9 +24,14 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - The console lists, shows and revokes invites; changes a credential's MFA requirement, session flags and secret-key slot expiry, offering the expiry right after a rotation; and has pages for each session, access request, OIDC client, invite and share.
 - The console edits metadata on subjects, credentials, tenants, memberships, invites, shares and OIDC clients, saving only what changed and only if no one else changed it since, and filters the subject, tenant, membership and invite lists by metadata.
 - The console lists a tenant's shares, offers, accepts and revokes them, lists, records and removes registered scopes, and applies a pasted or uploaded batch after previewing it.
+- `oidc_provider.published_key_files` publishes more P-256 or RSA keys in JWKS without signing ID tokens, so ID-token keys rotate like access-token keys: publish the next key, switch to it, and keep the previous one published while its ID tokens are in use. [Rotating signing keys](docs/guides/key-rotation.md) walks through both.
+- The `rate_limits` section sets the login rate limits: failures per identifier and per address, codes sent, TOTP failures and passkey logins started, each a list of windows. Left out, each keeps today's values. `serve` and `check-config` refuse a limit with no windows, a window outside 1 second to 30 days, or a count below one.
+- `examples/deployment` has an OpenTelemetry Collector config that serves Konklav's metrics for Prometheus (`docker compose --profile metrics`). The new [metrics reference](docs/reference/metrics.md) lists every metric and its Prometheus name, and the [metrics guide](docs/guides/metrics.md) says what to watch.
 
 ### Changed
 
+- Keys in `tokens.published_key_files` and `oidc_provider.published_key_files` may be public keys alone (SPKI PEM), so the next key's private half needn't be deployed before it signs.
+- The duration histograms (`http.server.request.duration`, `http.client.request.duration`, `konklav.hashing.wait`) have bucket boundaries from 5 ms to 10 s, as OpenTelemetry's HTTP semantic conventions advise, instead of the SDK's defaults, which put nearly every duration in the first bucket. Dashboards built on the old buckets see new `le` values.
 - The login page explains every failure in its own words, chosen by the error code; it no longer shows Konklav's error `message`, which may change between releases. A failure with no answer from the server says so, and a failure while the page loads offers to try again.
 - When Konklav rate-limits attempts, the login page counts down the wait its `Retry-After` names and keeps retrying disabled until then.
 - The login page works with the browser's Back button: from resetting a password, signing up, a sign-in link or code, changing the password or setting up an authenticator app, Back returns to where it was opened instead of leaving the page and its login request.

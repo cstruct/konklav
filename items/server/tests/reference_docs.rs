@@ -1,6 +1,6 @@
 //! Keeps the user-facing reference in `docs/reference/` in step with the
-//! code: every configuration setting, route, error code and event kind the
-//! code has must be documented there, and every route documented must
+//! code: every configuration setting, route, error code, event kind and
+//! metric the code has must be documented there, and every route documented must
 //! exist. The checks read the source as text, so they need no running
 //! server.
 
@@ -338,4 +338,28 @@ fn the_subject_document_names_the_served_subject_routes() {
             .map(|(verb, path)| format!("{verb} {path} is in subject.json but not served")),
     );
     fail_on(&problems, "items/server/openapi/subject.json");
+}
+
+#[test]
+fn every_metric_is_documented() {
+    let source = read("items/server/src/telemetry/metrics.rs");
+    let doc = read("docs/reference/metrics.md");
+    let source = without_tests(&source);
+    let mut metrics = BTreeSet::new();
+    for kind in ["_histogram(", "_counter(", "_gauge("] {
+        for (at, _) in source.match_indices(kind) {
+            if let Some(name) = next_literal(source, at) {
+                metrics.insert(name.to_owned());
+            }
+        }
+    }
+    assert!(metrics.len() > 8, "found only {metrics:?}");
+    let missing: Vec<_> = metrics
+        .iter()
+        .filter(|name| !doc.contains(&format!("| `{name}` |")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "not in docs/reference/metrics.md: {missing:?}"
+    );
 }

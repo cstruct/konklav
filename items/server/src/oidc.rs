@@ -10,7 +10,7 @@ use konklav_store::oidc_clients::{IdTokenAlgorithm, OidcClient};
 use konklav_store::sessions::Session;
 use konklav_store::{Connection, roles, tenants};
 use konklav_token::Jwk;
-use p256::pkcs8::DecodePrivateKey;
+use p256::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use serde::Serialize;
 use tracing::Instrument;
 
@@ -27,6 +27,9 @@ pub struct OpenIdProvider {
     pub jwk: Jwk,
     /// The RSA key for `RS256`, when one is configured.
     rsa: Option<(EncodingKey, Jwk)>,
+    /// Keys published in JWKS without signing: the next ID-token key ahead
+    /// of a rotation, or the previous one while its tokens are unexpired.
+    published: Vec<Jwk>,
     pub login_url: String,
     pub jwks_uri: String,
     /// Where userinfo gets profile claims, when configured.
@@ -79,6 +82,13 @@ impl OpenIdProvider {
             }
             None => provider,
         };
+        for file in &config.published_key_files {
+            let pem = std::fs::read_to_string(Path::new(file))
+                .map_err(|error| format!("reading {file}: {error}"))?;
+            provider = provider
+                .with_published_pem(&pem)
+                .map_err(|error| format!("{file}: {error}"))?;
+        }
         provider.dpop_max_age = i64::from(config.dpop_max_age_seconds);
         provider.require_dpop = config.require_dpop;
         provider.logout_private_addresses = config.backchannel_logout_private_addresses;
@@ -115,17 +125,22 @@ impl OpenIdProvider {
         }
         let pair =
             aws_lc_rs::rsa::KeyPair::from_pkcs8(der.as_bytes()).map_err(|error| invalid(&error))?;
-        if pair.public_modulus_len() < 256 {
-            return Err(invalid(&format!(
-                "it has {} bits",
-                pair.public_modulus_len() * 8
-            )));
-        }
-        let public = aws_lc_rs::rsa::PublicKeyComponents::<Vec<u8>>::from(
-            aws_lc_rs::signature::KeyPair::public_key(&pair),
-        );
+        let jwk = rsa_jwk(aws_lc_rs::signature::KeyPair::public_key(&pair))
+            .map_err(|error| invalid(&error))?;
         let key = EncodingKey::from_rsa_pem(pem.as_bytes()).map_err(|error| invalid(&error))?;
-        self.rsa = Some((key, Jwk::rs256(&public.n, &public.e)));
+        self.rsa = Some((key, jwk));
+        Ok(self)
+    }
+
+    /// Publishes one more key in JWKS without signing with it, from a PEM
+    /// public key (SPKI) or private key (PKCS#8), P-256 or RSA.
+    // r[impl oidc.provider.published-keys]
+    // r[impl token.keys.publish-public]
+    pub fn with_published_pem(mut self, pem: &str) -> Result<Self, String> {
+        let jwk = published_jwk(pem)?;
+        if !self.jwks().iter().any(|known| known.kid == jwk.kid) {
+            self.published.push(jwk);
+        }
         Ok(self)
     }
 
@@ -145,21 +160,18 @@ impl OpenIdProvider {
     pub fn jwks(&self) -> Vec<Jwk> {
         std::iter::once(self.jwk.clone())
             .chain(self.rsa.as_ref().map(|(_, jwk)| jwk.clone()))
+            .chain(self.published.iter().cloned())
             .collect()
     }
 
     pub fn from_pem(pem: &str, login_url: String, jwks_uri: String) -> Result<Self, String> {
         let secret = p256::SecretKey::from_pkcs8_pem(pem)
             .map_err(|error| format!("the ID-token key must be a PKCS#8 P-256 key: {error}"))?;
-        let point = p256::Sec1Point::from(secret.public_key());
-        let (x, y) = point
-            .x()
-            .zip(point.y())
-            .ok_or("the ID-token key has no coordinates")?;
         Ok(Self {
             key: EncodingKey::from_ec_pem(pem.as_bytes()).map_err(|error| error.to_string())?,
-            jwk: Jwk::es256(x, y),
+            jwk: es256_jwk(&secret.public_key())?,
             rsa: None,
+            published: Vec::new(),
             login_url,
             jwks_uri,
             claims_hook: None,
@@ -614,4 +626,58 @@ pub async fn verify_own_id_token(
     Ok(jsonwebtoken::decode::<Hint>(token, &key, &validation)
         .ok()
         .map(|data| (data.claims.aud, data.claims.sid)))
+}
+
+/// The JWK of a P-256 public key.
+fn es256_jwk(key: &p256::PublicKey) -> Result<Jwk, String> {
+    let point = p256::Sec1Point::from(*key);
+    let (x, y) = point
+        .x()
+        .zip(point.y())
+        .ok_or("the P-256 key has no coordinates")?;
+    Ok(Jwk::es256(x, y))
+}
+
+/// The JWK of an RSA public key of at least 2048 bits.
+fn rsa_jwk(key: &aws_lc_rs::rsa::PublicKey) -> Result<Jwk, String> {
+    let public = aws_lc_rs::rsa::PublicKeyComponents::<Vec<u8>>::from(key);
+    let bits = public.n.iter().skip_while(|byte| **byte == 0).count() * 8;
+    if bits < 2048 {
+        return Err(format!("it has {bits} bits"));
+    }
+    Ok(Jwk::rs256(&public.n, &public.e))
+}
+
+/// The JWK of a key to publish without signing: a P-256 or RSA key, from a
+/// PEM public key (SPKI) or private key (PKCS#8). Only the public half is
+/// kept.
+// r[impl token.keys.publish-public]
+pub fn published_jwk(pem: &str) -> Result<Jwk, String> {
+    let unusable = |detail: &dyn std::fmt::Display| {
+        format!(
+            "a published ID-token key must be a P-256 or RSA (2048 bits or more) public or PKCS#8 private key in PEM: {detail}"
+        )
+    };
+    let (label, der) =
+        p256::pkcs8::der::SecretDocument::from_pem(pem).map_err(|error| unusable(&error))?;
+    match label {
+        "PUBLIC KEY" => {
+            if let Ok(key) = p256::PublicKey::from_public_key_der(der.as_bytes()) {
+                return es256_jwk(&key);
+            }
+            let key = aws_lc_rs::rsa::PublicKey::from_der(der.as_bytes())
+                .map_err(|error| unusable(&error))?;
+            rsa_jwk(&key).map_err(|error| unusable(&error))
+        }
+        "PRIVATE KEY" => {
+            if let Ok(secret) = p256::SecretKey::from_pkcs8_der(der.as_bytes()) {
+                return es256_jwk(&secret.public_key());
+            }
+            let pair = aws_lc_rs::rsa::KeyPair::from_pkcs8(der.as_bytes())
+                .map_err(|error| unusable(&error))?;
+            rsa_jwk(aws_lc_rs::signature::KeyPair::public_key(&pair))
+                .map_err(|error| unusable(&error))
+        }
+        other => Err(unusable(&format!("a `{other}` PEM block"))),
+    }
 }

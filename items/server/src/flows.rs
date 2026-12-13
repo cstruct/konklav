@@ -29,6 +29,7 @@ use subtle::ConstantTimeEq;
 use crate::client_address::ClientAddress;
 use crate::error::{ApiError, ApiJson, ErrorCode};
 use crate::issue::{self, IssuedToken};
+use crate::rate_limits::RateLimits;
 use crate::subject_api::{
     SessionRequest, authenticate, begin_attempt, check_browser_request, refresh_cookies,
     refuse_impersonation, require_recent, session_ended, start_passwordless_session, with_cookies,
@@ -84,13 +85,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
 
 const CODE_TTL_MINUTES: i64 = 10;
 const LINK_TTL_MINUTES: i64 = 15;
-/// Challenges sent per recipient and purpose, per window in seconds. The
-/// daily cap bounds how many codes can be guessed against: each allows a
-/// few attempts.
-pub(crate) const SEND_LIMITS: [(i64, i64); 2] = [(10 * 60, 5), (24 * 60 * 60, 20)];
 const IMPERSONATION_MINUTES: i64 = 60;
-/// Failed TOTP checks allowed per factor, per window in seconds.
-pub(crate) const TOTP_LIMITS: [(i64, i64); 2] = [(10 * 60, 5), (24 * 60 * 60, 20)];
 
 /// The request was taken; whatever it sends goes out of band.
 #[derive(Serialize, utoipa::ToSchema)]
@@ -148,6 +143,7 @@ async fn request_delivery(
 #[allow(clippy::too_many_arguments)]
 async fn issue_challenge(
     conn: &mut Connection,
+    limits: &RateLimits,
     purpose: Purpose,
     channel: &str,
     recipient: &str,
@@ -178,9 +174,10 @@ async fn issue_challenge(
         _ => None,
     };
     // r[impl challenge.send-limit]
-    for (window, limit) in SEND_LIMITS {
-        let since = now - Duration::seconds(window);
-        if challenges::count_since(conn, purpose, recipient, counted, since).await? >= limit {
+    for window in &limits.codes_sent {
+        let since = now - window.duration();
+        if challenges::count_since(conn, purpose, recipient, counted, since).await? >= window.limit
+        {
             return Err(ApiError::new(
                 ErrorCode::RateLimited,
                 "too many requests; try again later",
@@ -608,14 +605,18 @@ async fn enroll_email(
                 }),
             )
             .await?;
-            send_email_code(conn, &factor).await?;
+            send_email_code(conn, &state.auth.rate_limits, &factor).await?;
             Ok(factor)
         })
         .await?;
     Ok((StatusCode::CREATED, Json(FactorView::from(&factor))))
 }
 
-async fn send_email_code(conn: &mut Connection, factor: &Factor) -> Result<(), ApiError> {
+async fn send_email_code(
+    conn: &mut Connection,
+    limits: &RateLimits,
+    factor: &Factor,
+) -> Result<(), ApiError> {
     let FactorData::EmailCode(data) = &factor.data else {
         return Err(ApiError::invalid_request(
             "only email factors are sent codes",
@@ -625,6 +626,7 @@ async fn send_email_code(conn: &mut Connection, factor: &Factor) -> Result<(), A
     let id = factor.id;
     issue_challenge(
         conn,
+        limits,
         Purpose::MfaEmailCode,
         "email",
         &data.email,
@@ -686,10 +688,10 @@ async fn verify_totp_locked(
         return Ok(Err(invalid_code()));
     };
     let now = Utc::now();
-    for (window, limit) in TOTP_LIMITS {
+    for window in &state.auth.rate_limits.totp_failures {
         let failures =
-            login_attempts::totp_failures_since(conn, id, now - Duration::seconds(window)).await?;
-        if failures >= limit {
+            login_attempts::totp_failures_since(conn, id, now - window.duration()).await?;
+        if failures >= window.limit {
             return Ok(Err(ApiError::new(
                 ErrorCode::RateLimited,
                 "too many failed codes; try again later",
@@ -773,8 +775,10 @@ async fn send_factor_code(
     let factor = mfa::get(&mut conn, session.subject_id, id)
         .await
         .map_err(|_| ApiError::not_found("factor"))?;
-    conn.transaction::<_, ApiError, _>(async |conn| send_email_code(conn, &factor).await)
-        .await?;
+    conn.transaction::<_, ApiError, _>(async |conn| {
+        send_email_code(conn, &state.auth.rate_limits, &factor).await
+    })
+    .await?;
     Ok(accepted())
 }
 
@@ -1010,6 +1014,7 @@ async fn verify_password_of(
         // can't be used to guess the password instead.
         let attempt = begin_attempt(
             &mut conn,
+            &state.auth.rate_limits,
             CredentialKind::Password,
             &credential.identifier,
             address,
@@ -1068,6 +1073,7 @@ async fn start_email_link(
     conn.transaction::<_, ApiError, _>(async |conn| {
         issue_challenge(
             conn,
+            &state.auth.rate_limits,
             Purpose::EmailLink,
             "email",
             &credential.identifier,
@@ -1160,6 +1166,7 @@ async fn start_phone(
     conn.transaction::<_, ApiError, _>(async |conn| {
         issue_challenge(
             conn,
+            &state.auth.rate_limits,
             Purpose::PhoneCode,
             "sms",
             &credential.identifier,
@@ -1211,7 +1218,14 @@ async fn complete_phone(
     let mut conn = state.pool.get().await?;
     let browser = body.session.check(&state, &mut conn, &headers).await?;
     let recipient = credentials::normalize_identifier(&body.phone);
-    let attempt = begin_attempt(&mut conn, CredentialKind::PhoneOtp, &recipient, address).await?;
+    let attempt = begin_attempt(
+        &mut conn,
+        &state.auth.rate_limits,
+        CredentialKind::PhoneOtp,
+        &recipient,
+        address,
+    )
+    .await?;
     let redeemed = redeem_code(&mut conn, Purpose::PhoneCode, &recipient, &body.code, None).await;
     attempt.finish(&mut conn, redeemed.is_ok()).await?;
     let challenge = redeemed?;
@@ -1259,6 +1273,7 @@ async fn start_reset(
     conn.transaction::<_, ApiError, _>(async |conn| {
         issue_challenge(
             conn,
+            &state.auth.rate_limits,
             Purpose::ResetPassword,
             "email",
             &credential.identifier,

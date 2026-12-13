@@ -120,6 +120,11 @@ r[token.keys.rotation-overlap]
 Planned key rotation MUST publish the new key before using it to sign, and
 MUST keep the old key published until every token it signed has expired.
 
+r[token.keys.publish-public]
+A key that is published without signing, such as the next key ahead of a
+rotation or the previous one after it, MUST be configurable from its public
+key alone, so its private key needn't be deployed.
+
 r[token.keys.break-glass]
 An operator MUST be able to revoke a key immediately. A revoked key MUST be
 removed from JWKS, and issuance MUST stop if no other key is usable.
