@@ -5,6 +5,7 @@ import {
   afterNoAccess,
   afterRefusedAccept,
   codeText,
+  emailLinkError,
   errorText,
   federationError,
   groupedSecret,
@@ -13,7 +14,10 @@ import {
   needsConfirmation,
   needsStepUp,
   newPasswordProblem,
+  normalizePhone,
   passwordChangeError,
+  passwordFeedback,
+  phoneCodeError,
   resetError,
   setsUpFactor,
   shouldRestore,
@@ -319,5 +323,30 @@ describe("passwordChangeError", () => {
   });
   it("leaves other codes to the general text", () => {
     expect(passwordChangeError("RATE_LIMITED", "general")).toBe("general");
+  });
+});
+
+// r[verify oidc.provider.login-page.passwordless]
+describe("passwordless sign-in", () => {
+  it("asks for a new link or code when one is spent", () => {
+    expect(emailLinkError("INVALID_CREDENTIALS", "x")).toMatch(/Ask for a new one/);
+    expect(phoneCodeError("INVALID_CREDENTIALS", "x")).toMatch(/isn't right, or it has expired/);
+    expect(emailLinkError("RATE_LIMITED", "general")).toBe("general");
+  });
+  it("sends numbers as Konklav keeps them", () => {
+    expect(normalizePhone("+46 70-123 45.67")).toBe("+46701234567");
+    expect(normalizePhone("+1 (555) 010-0199")).toBe("+15550100199");
+  });
+});
+
+describe("passwordFeedback", () => {
+  it("says when a password is long enough", () => {
+    expect(passwordFeedback("short", "").longEnough).toBe(false);
+    expect(passwordFeedback("long enough", "").longEnough).toBe(true);
+  });
+  it("waits while the repeat is still being typed", () => {
+    expect(passwordFeedback("long enough", "long").mismatch).toBe(false);
+    expect(passwordFeedback("long enough", "longer").mismatch).toBe(true);
+    expect(passwordFeedback("long enough", "long enough").mismatch).toBe(false);
   });
 });

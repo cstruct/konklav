@@ -4,7 +4,10 @@
   // the new one typed twice. Proving the current password is the step-up,
   // so no recent sign-in is needed.
 
-  import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "./lib/flow";
+  import NewPasswordFields from "./NewPasswordFields.svelte";
+  import PasswordInput from "./PasswordInput.svelte";
+  import { newPasswordProblem } from "./lib/flow";
+  import { t } from "./lib/i18n";
   import { limit } from "./lib/limit.svelte";
 
   interface Props {
@@ -21,6 +24,7 @@
   let password = $state("");
   let repeated = $state("");
   let problem: string | null = $state(null);
+  let currentField: HTMLInputElement | undefined = $state();
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -31,47 +35,38 @@
     password = "";
     repeated = "";
   }
+
+  // A refused change usually means the current password was wrong.
+  $effect(() => {
+    if (message) currentField?.focus();
+  });
 </script>
 
 <h1>{title}</h1>
-<p>Change your password</p>
-<p class="muted">This signs you out everywhere else.</p>
+<p>{t("account.changePassword")}</p>
+<p class="muted">{t("account.changeIntro")}</p>
 
 {#if problem ?? message}
-  <p class="error" role="alert">{problem ?? message}</p>
+  <p class="error" id="change-error" role="alert">{problem ?? message}</p>
 {/if}
 
 <form onsubmit={submit}>
-  <label>
-    Current password
-    <!-- svelte-ignore a11y_autofocus -->
-    <input name="current" type="password" autocomplete="current-password" required autofocus bind:value={current} />
-  </label>
-  <label>
-    New password
-    <input
-      name="password"
-      type="password"
-      autocomplete="new-password"
-      minlength={MIN_PASSWORD_LENGTH}
-      required
-      bind:value={password}
+  <fieldset disabled={busy}>
+    <PasswordInput
+      label={t("password.current")}
+      name="current"
+      autocomplete="current-password"
+      autofocus
+      describedby={message ? "change-error" : undefined}
+      invalid={!!message}
+      bind:value={current}
+      bind:input={currentField}
     />
-  </label>
-  <label>
-    Repeat it
-    <input
-      name="repeated"
-      type="password"
-      autocomplete="new-password"
-      minlength={MIN_PASSWORD_LENGTH}
-      required
-      bind:value={repeated}
-    />
-  </label>
-  <button type="submit" disabled={busy || limit.active}>Change password</button>
+    <NewPasswordFields bind:password bind:repeated />
+    <button type="submit" disabled={limit.active}>{t("account.changePassword")}</button>
+  </fieldset>
 </form>
 
 <div class="footer">
-  <button type="button" class="link" disabled={busy} onclick={onBack}>Back</button>
+  <button type="button" class="link" disabled={busy} onclick={onBack}>{t("common.back")}</button>
 </div>

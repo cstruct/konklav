@@ -6,17 +6,13 @@
 
   import { onMount } from "svelte";
 
+  import Qr from "./Qr.svelte";
+  import StepUp from "./StepUp.svelte";
+  import { activateFactor, type OwnFactor } from "./lib/account";
   import { KonklavError, claimsOf, type Konklav } from "./lib/api";
   import { errorText, groupedSecret, needsStepUp } from "./lib/flow";
+  import { t } from "./lib/i18n";
   import { limit } from "./lib/limit.svelte";
-  import { getAssertion, type RequestOptionsJson } from "./lib/webauthn";
-  import Qr from "./Qr.svelte";
-
-  interface Factor {
-    id: string;
-    kind: string;
-    active: boolean;
-  }
 
   interface Enrollment {
     factor_id: string;
@@ -33,17 +29,14 @@
 
   let { title, konklav, passkeys, onDone }: Props = $props();
 
-  type Step = { kind: "intro" } | { kind: "step-up" } | { kind: "enroll"; enrollment: Enrollment };
+  type Step = { kind: "loading" } | { kind: "intro" } | { kind: "step-up" } | { kind: "enroll"; enrollment: Enrollment };
 
-  let step: Step = $state({ kind: "intro" });
+  let step: Step = $state({ kind: "loading" });
   let apps = $state(0);
   let busy = $state(false);
   let error: string | null = $state(null);
-  let password = $state("");
   let code = $state("");
-
-  const message = errorText;
-  const grouped = groupedSecret;
+  let steppedUp = false;
 
   async function work(task: () => Promise<void>) {
     busy = true;
@@ -51,7 +44,7 @@
     try {
       await task();
     } catch (e) {
-      error = message(e);
+      error = errorText(e);
     } finally {
       busy = false;
     }
@@ -63,7 +56,7 @@
       step = { kind: "enroll", enrollment };
     } catch (e) {
       // The sign-in is older than Konklav allows for changing factors.
-      if (e instanceof KonklavError && e.code === "FORBIDDEN" && step.kind !== "step-up") {
+      if (e instanceof KonklavError && e.code === "FORBIDDEN" && !steppedUp) {
         step = { kind: "step-up" };
         return;
       }
@@ -78,33 +71,10 @@
       else await enroll();
     });
 
-  function stepUpWithPassword(event: SubmitEvent) {
-    event.preventDefault();
-    const secret = password;
-    password = "";
-    return work(async () => {
-      try {
-        await konklav.tokens("POST", "/step-up", { password: secret });
-      } catch (e) {
-        if (e instanceof KonklavError && e.code === "INVALID_CREDENTIALS") throw new Error("That password isn't right.");
-        throw e;
-      }
-      await enroll();
-    });
-  }
-
-  const stepUpWithPasskey = () =>
-    work(async () => {
-      const { ceremony, options } = await konklav.call<{ ceremony: string; options: RequestOptionsJson }>(
-        "POST",
-        "/step-up/passkey/options",
-        {},
-      );
-      const credential = await getAssertion(options);
-      if (!credential) return;
-      await konklav.tokens("POST", "/step-up", { ceremony, passkey: credential });
-      await enroll();
-    });
+  const afterStepUp = () => {
+    steppedUp = true;
+    return work(enroll);
+  };
 
   function activate(event: SubmitEvent) {
     event.preventDefault();
@@ -112,14 +82,13 @@
     const id = step.enrollment.factor_id;
     return work(async () => {
       try {
-        await konklav.call("POST", `/mfa/${encodeURIComponent(id)}/activate`, { code: code.trim() });
+        await activateFactor(konklav, id, code);
       } catch (e) {
-        if (e instanceof KonklavError && e.code === "INVALID_CREDENTIALS")
-          throw new Error("That code isn't right. Check the app's clock and try the newest code.");
+        if (e instanceof KonklavError && e.code === "INVALID_CREDENTIALS") throw new Error(t("error.totpWrong"));
         throw e;
       }
       code = "";
-      onDone("Your authenticator app is set up. Use a code from it whenever you're asked for a second factor.");
+      onDone(t("totp.done"));
     });
   }
 
@@ -141,73 +110,71 @@
 
   onMount(() => {
     work(async () => {
-      const factors = await konklav.call<Factor[]>("GET", "/mfa");
-      apps = factors.filter((f) => f.kind === "totp" && f.active).length;
+      try {
+        const factors = await konklav.call<OwnFactor[]>("GET", "/mfa");
+        apps = factors.filter((f) => f.kind === "totp" && f.active).length;
+      } finally {
+        step = { kind: "intro" };
+      }
     });
   });
 </script>
 
 <h1>{title}</h1>
+<p>{t("totp.title")}</p>
 
 {#if error}
-  <p class="error" role="alert">{error}</p>
+  <p class="error" id="totp-error" role="alert">{error}</p>
 {/if}
 
-{#if step.kind === "intro"}
-  <p>Set up an authenticator app</p>
+{#if step.kind === "loading"}
+  <p class="muted">{t("mfa.loading")}</p>
+{:else if step.kind === "intro"}
   <p class="muted">
-    {#if apps > 0}
-      You have {apps === 1 ? "an authenticator app" : `${apps} authenticator apps`} set up already. You can add another,
-      such as one on a second device.
+    {#if apps === 1}
+      {t("totp.haveOne")}
+    {:else if apps > 1}
+      {t("totp.haveMany", { count: apps })}
     {:else}
-      An app such as 1Password, Google Authenticator or Authy gives you codes that prove it's you when a second factor is asked for.
+      {t("totp.about")}
     {/if}
   </p>
   <div class="stack">
-    <button type="button" disabled={busy} onclick={begin}>Set up an authenticator app</button>
+    <button type="button" disabled={busy} onclick={begin}>{t("totp.title")}</button>
   </div>
 {:else if step.kind === "step-up"}
-  <p class="muted">Confirm it's you before changing how you sign in.</p>
-  <form onsubmit={stepUpWithPassword}>
-    <label>
-      Password
-      <!-- svelte-ignore a11y_autofocus -->
-      <input name="password" type="password" autocomplete="current-password" required autofocus bind:value={password} />
-    </label>
-    <button type="submit" disabled={busy || limit.active}>Continue</button>
-  </form>
-  {#if passkeys}
-    <div class="divider">or</div>
-    <div class="stack">
-      <button type="button" class="secondary" disabled={busy || limit.active} onclick={stepUpWithPasskey}>Use a passkey</button>
-    </div>
-  {/if}
+  <StepUp {konklav} {passkeys} onDone={afterStepUp} onCancel={() => onDone()} />
 {:else}
-  <p class="muted">
-    Scan this QR code with your authenticator app, or type in the key below. On a phone, open the link instead. Then
-    enter the code the app shows.
-  </p>
+  <p class="muted">{t("totp.scan")}</p>
   <Qr value={step.enrollment.uri} />
-  <code class="secret">{grouped(step.enrollment.secret)}</code>
-  <p><a href={step.enrollment.uri}>Open in an authenticator app</a></p>
+  <code class="secret">{groupedSecret(step.enrollment.secret)}</code>
+  <p><a href={step.enrollment.uri}>{t("totp.open")}</a></p>
   <form onsubmit={activate}>
-    <label>
-      Code
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        name="code"
-        type="text"
-        inputmode="numeric"
-        autocomplete="one-time-code"
-        required
-        autofocus
-        bind:value={code}
-      />
-    </label>
-    <button type="submit" disabled={busy || limit.active}>Turn on</button>
+    <fieldset disabled={busy}>
+      <label>
+        {t("common.code")}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          name="code"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="10"
+          autocomplete="one-time-code"
+          required
+          autofocus
+          aria-describedby={error ? "totp-error" : undefined}
+          aria-invalid={error ? "true" : undefined}
+          bind:value={code}
+        />
+      </label>
+      <button type="submit" disabled={limit.active}>{t("totp.turnOn")}</button>
+    </fieldset>
   </form>
 {/if}
 
-<div class="footer">
-  <button type="button" class="link" disabled={busy} onclick={cancel}>Back</button>
-</div>
+{#if step.kind !== "step-up"}
+  <div class="footer">
+    <button type="button" class="link" disabled={busy} onclick={cancel}>{t("common.back")}</button>
+  </div>
+{/if}

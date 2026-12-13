@@ -31,3 +31,10 @@ describe("withoutFragment", () => {
     expect(withoutFragment(page)).toBe("/login/?login_request=abc");
   });
 });
+
+describe("sign-in links", () => {
+  it("reads an emailed link's token", () => {
+    const token = "0193a2f1-7c1e-7000-8000-000000000000.abcdefghijklmnopqrstuvwxyz012345";
+    expect(linkFrom(`#email-link=${token}`)).toEqual({ kind: "email-link", token });
+  });
+});

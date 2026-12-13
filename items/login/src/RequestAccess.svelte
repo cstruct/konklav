@@ -2,6 +2,7 @@
   // Shown when the person signed in isn't a member of the tenant the client
   // asked for, and the server takes access requests.
   import type { AccessRequest } from "./lib/flow";
+  import { t } from "./lib/i18n";
 
   interface Props {
     title: string;
@@ -22,17 +23,15 @@
 
 <h1>{title}</h1>
 {#if access?.state === "pending"}
-  <p>Your request for access is waiting for an administrator.</p>
-  <p class="muted">
-    Once it's approved, continue to <strong>{client}</strong> from here, or start signing in to it again.
-  </p>
+  <p>{t("access.pending")}</p>
+  <p class="muted">{t("access.pendingHint", { client })}</p>
 {:else if access?.state === "denied"}
-  <p>Your request for access was denied.</p>
+  <p>{t("access.denied")}</p>
 {:else if access?.state === "approved"}
-  <p>Your request for access was approved.</p>
+  <p>{t("access.approved")}</p>
 {:else}
-  <p>You're signed in, but you don't have access to what <strong>{client}</strong> asked for.</p>
-  <p class="muted">You can ask an administrator for access.</p>
+  <p>{t("access.none", { client })}</p>
+  <p class="muted">{t("access.noneHint")}</p>
 {/if}
 
 {#if message}
@@ -41,16 +40,16 @@
 
 <div class="stack">
   {#if access?.state === "pending" || access?.state === "approved"}
-    <button type="button" disabled={busy} onclick={onCheck}>Continue</button>
+    <button type="button" disabled={busy} onclick={onCheck}>{t("common.continue")}</button>
     {#if access.state === "pending"}
-      <button type="button" class="secondary" disabled={busy} onclick={onWithdraw}>Withdraw request</button>
+      <button type="button" class="secondary" disabled={busy} onclick={onWithdraw}>{t("access.withdraw")}</button>
     {/if}
   {:else}
-    <button type="button" disabled={busy} onclick={onAsk}>Request access</button>
+    <button type="button" disabled={busy} onclick={onAsk}>{t("access.request")}</button>
   {/if}
-  <button type="button" class="secondary" disabled={busy} onclick={onSwitch}>Use another account</button>
+  <button type="button" class="secondary" disabled={busy} onclick={onSwitch}>{t("common.useAnotherAccount")}</button>
 </div>
 
 <div class="footer">
-  <button type="button" class="link" disabled={busy} onclick={onCancel}>Cancel and go back</button>
+  <button type="button" class="link" disabled={busy} onclick={onCancel}>{t("common.cancelAndGoBack")}</button>
 </div>

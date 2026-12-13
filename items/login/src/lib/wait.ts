@@ -1,6 +1,8 @@
 // Arithmetic for the rate-limit countdown, kept apart from the reactive
 // state in `limit.svelte.ts` so it can be tested.
 
+import { t } from "./i18n";
+
 /** Whole seconds from `now` until `until` (both milliseconds); 0 once past. */
 export function remainingSeconds(until: number | null, now: number): number {
   if (until === null) return 0;
@@ -18,5 +20,5 @@ export function formatWait(seconds: number): string {
 /** A wait in words, by the minute: "about a minute", "about 3 minutes". */
 export function roughWait(seconds: number): string {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
-  return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
+  return minutes === 1 ? t("limit.aboutMinute") : t("limit.aboutMinutes", { count: minutes });
 }
