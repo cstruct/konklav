@@ -422,6 +422,8 @@ struct OwnCredentialView {
     id: CredentialId,
     kind: konklav_api::CredentialKind,
     created_at: chrono::DateTime<Utc>,
+    /// How many MFA factors signing in with it requires.
+    mfa_factors_required: i16,
     /// The address a password or email-link credential signs in with, or
     /// the one a federated credential's provider gave.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -454,6 +456,7 @@ impl From<&Credential> for OwnCredentialView {
             id: credential.id,
             kind: crate::transport::credential_kind(credential.kind()),
             created_at: credential.created_at,
+            mfa_factors_required: credential.mfa_factors_required,
             email,
             phone,
             provider,

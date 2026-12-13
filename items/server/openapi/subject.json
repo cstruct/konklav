@@ -5033,7 +5033,8 @@
         "required": [
           "id",
           "kind",
-          "created_at"
+          "created_at",
+          "mfa_factors_required"
         ],
         "properties": {
           "created_at": {
@@ -5052,6 +5053,11 @@
           },
           "kind": {
             "$ref": "#/components/schemas/CredentialKind"
+          },
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many MFA factors signing in with it requires."
           },
           "phone": {
             "type": [

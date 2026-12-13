@@ -1863,9 +1863,10 @@ async fn a_subject_lists_what_its_credentials_sign_in_with() {
         .collect();
     assert_eq!(
         fields,
-        ["created_at", "email", "id", "kind"],
+        ["created_at", "email", "id", "kind", "mfa_factors_required"],
         "no secret or hash"
     );
+    assert_eq!(credentials[0]["mfa_factors_required"], 0);
 
     let anonymous = app.send(Method::GET, "/v1/credentials", &[], None).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);

@@ -130,7 +130,8 @@ MUST NOT show a factor's seed or codes.
 
 r[authn.credential.own-listing]
 A subject in a full session MUST be able to list its own active
-credentials with their kind and when each was created, and with the email
+credentials with their kind, when each was created and how many MFA
+factors signing in with it requires, and with the email
 address or phone number a credential signs in with, or the identity
 provider and email address of a federated one. It MUST NOT see a
 credential's secret, hash, seed or provider subject.
