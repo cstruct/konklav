@@ -124,6 +124,22 @@ impl Console {
         });
     }
 
+    /// Like [`Self::act`], and says "Saved." through `saved` once it
+    /// succeeds.
+    pub fn save<T: DeserializeOwned + 'static>(
+        self,
+        request: Request,
+        error: RwSignal<Option<ApiError>>,
+        saved: RwSignal<bool>,
+        done: impl FnOnce(T) + 'static,
+    ) {
+        saved.set(false);
+        self.act(request, error, move |value| {
+            saved.set(true);
+            done(value);
+        });
+    }
+
     /// Exchanges the refresh cookie for a new access token, at most once at
     /// a time: refresh tokens rotate, and presenting a rotated one ends the
     /// session.

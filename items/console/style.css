@@ -19,8 +19,9 @@
   font: 15px/1.45 Inter, "Helvetica Neue", Arial, sans-serif;
 }
 
+/* The system's scheme, unless the operator chose one (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --ink: #f4f1ea;
     --paper: #121218;
     --panel: #1b1b23;
@@ -34,6 +35,23 @@
     --good-bg: #17301f;
   }
 }
+
+:root[data-theme="dark"] {
+    --ink: #f4f1ea;
+    --paper: #121218;
+    --panel: #1b1b23;
+    --line: #2f2f3a;
+    --muted: #a4a2ab;
+    --accent: #c0272f;
+    --accent-text: #f0757b;
+    --warn: #f0c060;
+    --warn-bg: #3a2e12;
+    --bad-bg: #3d1a1d;
+    --good-bg: #17301f;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -190,3 +208,60 @@ code.compact { display: inline-block; max-width: 24rem; overflow: hidden; text-o
 .notice.denied, .notice.warning { background: var(--warn-bg); }
 .notice.secret { background: var(--warn-bg); }
 .secret-value { white-space: pre-wrap; word-break: break-all; margin: 0.5rem 0 0; user-select: all; }
+
+/* Keyboard focus is always visible. */
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.side a:focus-visible { outline-offset: -2px; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.id-wrap { display: inline-flex; align-items: baseline; gap: 0.2rem; white-space: nowrap; }
+button.copy {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0 0.15rem;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+button.copy:hover { color: var(--accent-text); }
+
+.saved { color: var(--muted); font-size: 0.9rem; align-self: center; }
+.row > button, .row > .saved { margin-bottom: 0.6rem; }
+
+time { cursor: help; }
+
+dialog.confirm {
+  max-width: 32rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 1.25rem;
+}
+dialog.confirm h2 { margin-top: 0; }
+dialog.confirm::backdrop { background: rgb(0 0 0 / 0.45); }
+
+.theme select { font-size: 0.85rem; padding: 0.2rem 0.4rem; }
+
+.menu { display: none; }
+
+/* Narrow screens: the navigation becomes a menu and the header wraps. */
+@media (max-width: 760px) {
+  .top { flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.6rem 1rem; }
+  .menu { display: inline-block; }
+  .who { margin-left: 0; order: 10; flex-basis: 100%; }
+  .layout { flex-direction: column; min-height: 0; }
+  .side { display: none; width: auto; border-right: none; border-bottom: 1px solid var(--line); }
+  .side.open { display: flex; }
+  .page { padding: 1rem 1rem 3rem; }
+  dl.facts { grid-template-columns: 1fr; }
+  dl.facts dd { margin-bottom: 0.5rem; }
+}

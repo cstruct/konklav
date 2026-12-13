@@ -19,27 +19,59 @@ token.
   `konklav:` capabilities; areas they lack one for say which capability
   is missing, and so do control-plane refusals.
 - Views over the control plane:
-  - subjects, with their credentials (add, including a password from an
-    Argon2id hash, revoke, replace a password, rotate a secret-key slot,
-    mark break-glass), sessions, global roles and
-    entitlements
+  - subjects, found by login identifier, id or metadata, listed with the
+    identifiers they sign in with, and their credentials (add, including a
+    password from an Argon2id hash, revoke, replace a password, rotate a
+    secret-key slot and then set when the other slot expires, mark
+    break-glass, and change a credential's MFA requirement, session flags
+    and slot expiry), sessions, global assignments and entitlement set
   - a subject's personal data report, downloaded as JSON, and erasure,
     behind a confirmation that says what is removed and that it can't be
     undone. Erasing needs `konklav:subjects:erase`. An erased subject
     shows only what is left of it, with no actions.
   - tenants (create, with a key if wanted, facts, state, children, and
-    setting a key on a tenant that has none) and memberships (create,
-    facts, end, role assignments)
+    setting a key on a tenant that has none), memberships (create, facts,
+    end, role assignments) and shares (list a tenant's, offer one, accept
+    and revoke)
   - roles per tenant (the root tenant's are global, and built-in
     `konklav.` roles are shown read-only), templates, the catalog,
     entitlement explanations, and decision explanations, as of a past
     time when history is enabled
-  - sessions, revoked one at a time or by filter
-  - invites
-  - access requests: listing them by tenant and state, approving one
-    with roles in its tenant, or denying it (`konklav:tenants:manage`)
-  - OIDC clients: register or replace, issue a new secret, disable
+  - sessions, with a page for each, revoked one at a time or by filter;
+    revoking by filter names the filter and, where Konklav can list by it,
+    how many active sessions match
+  - invites, by email or link: making one, and listing, viewing and
+    revoking them
+  - access requests: listing them by tenant and state, with a page for
+    each, approving one with roles in its tenant, or denying it
+    (`konklav:tenants:manage`)
+  - OIDC clients, each with its own page: register or replace, issue a
+    new secret, disable
   - signing keys, with break-glass revocation
+  - registered scopes: recording and removing one by kind and id
+    (`konklav:scopes:register`); Konklav doesn't list them
+  - batches: a pasted or uploaded batch document, previewed operation by
+    operation, then applied all or nothing, with each operation's answer
+- Metadata: subjects, credentials, tenants, memberships, invites, shares
+  and OIDC clients have a metadata panel that saves only what changed, as
+  a merge patch guarded by the object's `metadata_etag`. Roles and
+  templates carry their metadata in the document that saves them. The
+  subject, tenant, membership and invite lists filter by metadata.
+- Working with it:
+  - every list keeps its filters and page in the URL, so a reload or a
+    shared link shows the same list; `/authz` keeps `?tenant=` in step
+    with the roles shown
+  - forms refuse to submit until their required fields are filled, say
+    "Saved." beside the button once a save succeeds, and show a failure
+    beside the form that caused it
+  - destructive actions ask in an in-page dialog that says what ends;
+    some take an optional reason
+  - ids are shortened with a copy button, and so are one-time secrets;
+    times are shown in UTC with the local time on hover, and times typed
+    in (such as "As of") are read as UTC
+  - the navigation folds into a menu on narrow screens, keyboard focus is
+    always visible, and the colour scheme is light, dark or the system's,
+    remembered in the browser
 
 Out of scope:
 
@@ -246,8 +278,13 @@ Coverage shape:
   (`PublicKeyCredential.parseCreationOptionsFromJSON`,
   `parseRequestOptionsFromJSON` and `toJSON()`, in `src/webauthn.rs`), so
   they need a browser that has them; older ones get a clear error.
-- Destructive actions ask for confirmation, and the confirmation says
-  what else ends, such as sessions, tokens or assignments.
+- Destructive actions ask for confirmation in a modal `<dialog>`, so
+  focus stays in it and Escape cancels, and the confirmation says what
+  else ends, such as sessions, tokens or assignments.
+- The subject list carries no credentials, so each row looks its subject
+  up to show what it signs in with: one request per listed subject.
+- Saving an OIDC client's registration sends its metadata as it stands at
+  that moment, since a registration replaces the metadata too.
 
 ## Traceability and related docs
 

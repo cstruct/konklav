@@ -19,6 +19,7 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -57,6 +58,11 @@ pub struct Request {
     pub body: Option<Value>,
     /// Whether to present the operator's access token.
     pub authenticated: bool,
+    /// Sent as `If-Match`, such as a `metadata_etag`.
+    pub if_match: Option<String>,
+    /// Whether the body is a JSON merge patch (RFC 7396) rather than
+    /// plain JSON.
+    pub merge_patch: bool,
 }
 
 impl Request {
@@ -69,6 +75,8 @@ impl Request {
             query: Vec::new(),
             body: None,
             authenticated: true,
+            if_match: None,
+            merge_patch: false,
         }
     }
 
@@ -96,6 +104,16 @@ impl Request {
         {
             self.query.push((key, value.trim().to_owned()));
         }
+        self
+    }
+
+    /// Sends `patch` as a JSON merge patch, only if the target still has
+    /// the entity tag `etag`.
+    #[must_use]
+    pub fn merge_patch(mut self, patch: Value, etag: &str) -> Self {
+        self.body = Some(patch);
+        self.merge_patch = true;
+        self.if_match = (!etag.is_empty()).then(|| etag.to_owned());
         self
     }
 

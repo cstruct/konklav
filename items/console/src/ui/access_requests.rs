@@ -4,8 +4,11 @@
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_params_map;
 
-use super::common::{Field, Gated, Id, Problem, confirm, loaded, timestamp};
+use super::common::{
+    Ask, Field, Gated, Id, Problem, Time, loaded, mirror_url, query_param, with_query,
+};
 use super::console::use_console;
 use crate::api::endpoints::{self, list};
 use crate::api::types::{AccessRequest, AccessRequestPage};
@@ -13,9 +16,31 @@ use crate::grants::Capability;
 
 #[component]
 pub fn AccessRequests() -> impl IntoView {
-    let tenant = RwSignal::new(String::new());
-    let state = RwSignal::new("pending".to_owned());
-    let filter = RwSignal::new((String::new(), "pending".to_owned()));
+    let tenant = RwSignal::new(query_param("tenant"));
+    // Pending unless the URL says otherwise; `any` lists every state.
+    let state = RwSignal::new(match query_param("state").as_str() {
+        "" => "pending".to_owned(),
+        "any" => String::new(),
+        other => other.to_owned(),
+    });
+    let filter = RwSignal::new((tenant.get_untracked(), state.get_untracked()));
+    let before = RwSignal::new(Some(query_param("before")).filter(|b| !b.is_empty()));
+    mirror_url(move || {
+        let (tenant, state) = filter.get();
+        let state = match state.as_str() {
+            "pending" => "",
+            "" => "any",
+            other => other,
+        };
+        with_query(
+            "/access-requests",
+            &[
+                ("tenant", &tenant),
+                ("state", state),
+                ("before", &before.get().unwrap_or_default()),
+            ],
+        )
+    });
     let search = move |event: SubmitEvent| {
         event.prevent_default();
         filter.set((tenant.get_untracked(), state.get_untracked()));
@@ -46,20 +71,24 @@ pub fn AccessRequests() -> impl IntoView {
                 </label>
                 <button type="submit">"Search"</button>
             </form>
-            <RequestList filter/>
+            <RequestList filter before/>
         </Gated>
     }
 }
 
 /// One page of requests matching `(tenant, state)`, newest first.
 #[component]
-fn RequestList(filter: RwSignal<(String, String)>) -> impl IntoView {
+fn RequestList(
+    filter: RwSignal<(String, String)>,
+    before: RwSignal<Option<String>>,
+) -> impl IntoView {
     let console = use_console();
-    let before = RwSignal::new(None::<String>);
     let error = RwSignal::new(None);
-    Effect::new(move |_| {
+    Effect::new(move |ran: Option<()>| {
         filter.track();
-        before.set(None);
+        if ran.is_some() {
+            before.set(None);
+        }
     });
     let page = LocalResource::new(move || {
         let (tenant, state) = filter.get();
@@ -118,42 +147,109 @@ fn RequestRow(
     };
     let deny = {
         let id = request.id.clone();
-        move |_| {
-            if confirm("Deny this request? The person can ask again only after a while.") {
-                let request = endpoints::deny_access_request(&id);
-                console.act(request, error, move |_: AccessRequest| decided());
-            }
-        }
+        move |_| deny(console, id.clone(), error, decided)
     };
     let decision = if request.is_pending() {
         view! {
             <form class="inline" on:submit=approve>
-                <input placeholder="roles, comma-separated" bind:value=roles/>
+                <label>
+                    <span class="visually-hidden">"Roles to give, comma-separated"</span>
+                    <input placeholder="roles, comma-separated" bind:value=roles/>
+                </label>
                 <button type="submit" class="small">"Approve"</button>
-                <button type="button" class="danger small" on:click=deny>"Deny"</button>
+                <button type="button" class="danger small" on:click=deny>"Deny…"</button>
             </form>
         }
         .into_any()
     } else {
-        view! {
-            {request.decided_at.as_deref().map(timestamp)}
-            {request.decided_by.clone().map(|by| view! {
-                " by " <A href=format!("/subjects/{by}")><Id id=by/></A>
-            })}
-            {request.membership_id.clone().map(|membership| view! {
-                " " <A href=format!("/memberships/{membership}")>"membership"</A>
-            })}
-        }
-        .into_any()
+        decided_view(&request).into_any()
     };
     view! {
         <tr class:revoked=matches!(request.state.as_str(), "denied" | "withdrawn")>
-            <td><Id id=request.id.clone()/></td>
-            <td><A href=format!("/subjects/{}", request.subject_id)><Id id=request.subject_id.clone()/></A></td>
-            <td><A href=format!("/tenants/{}", request.tenant_id)><Id id=request.tenant_id.clone()/></A></td>
-            <td>{timestamp(&request.created_at)}</td>
+            <td><Id id=request.id.clone() href=format!("/access-requests/{}", request.id)/></td>
+            <td><Id id=request.subject_id.clone() href=format!("/subjects/{}", request.subject_id)/></td>
+            <td><Id id=request.tenant_id.clone() href=format!("/tenants/{}", request.tenant_id)/></td>
+            <td><Time at=request.created_at.clone()/></td>
             <td>{request.state.clone()}</td>
             <td class="actions">{decision}</td>
         </tr>
+    }
+}
+
+/// Asks before denying a request, then denies it.
+fn deny(
+    console: super::console::Console,
+    id: String,
+    error: RwSignal<Option<crate::api::ApiError>>,
+    decided: impl Fn() + Copy + 'static,
+) {
+    Ask::new(
+        "Deny this access request?",
+        "The person isn't let in, and can ask again only after a while.",
+        "Deny request",
+    )
+    .then(move |_| {
+        let request = endpoints::deny_access_request(&id);
+        console.act(request, error, move |_: AccessRequest| decided());
+    });
+}
+
+/// When and by whom a request was decided, and what it made.
+fn decided_view(request: &AccessRequest) -> impl IntoView + use<> {
+    view! {
+        {request.decided_at.clone().map(|at| view! { <Time at/> })}
+        {request.decided_by.clone().map(|by| view! {
+            " by " <Id id=by.clone() href=format!("/subjects/{by}")/>
+        })}
+        {request.membership_id.clone().map(|membership| view! {
+            " " <A href=format!("/memberships/{membership}")>"membership"</A>
+        })}
+    }
+}
+
+#[component]
+pub fn AccessRequestPage() -> impl IntoView {
+    let console = use_console();
+    let params = use_params_map();
+    let id = Signal::derive(move || params.read().get("id").unwrap_or_default());
+    let error = RwSignal::new(None);
+    let roles = RwSignal::new(String::new());
+    let resource = LocalResource::new(move || {
+        console.call::<AccessRequest>(endpoints::access_request(&id.get()))
+    });
+    let decided = move || resource.refetch();
+    let approve = move |event: SubmitEvent| {
+        event.prevent_default();
+        let request =
+            endpoints::approve_access_request(&id.get_untracked(), &list(&roles.get_untracked()));
+        console.act(request, error, move |_: AccessRequest| decided());
+    };
+    view! {
+        <p><A href="/access-requests">"← Access requests"</A></p>
+        <h1>"Access request " <code>{id}</code></h1>
+        <Gated capability=Capability::Tenants>
+            <Problem error/>
+            {loaded(resource, move |request: AccessRequest| {
+                let pending = request.is_pending();
+                view! {
+                    <dl class="facts">
+                        <dt>"Subject"</dt><dd><Id id=request.subject_id.clone() href=format!("/subjects/{}", request.subject_id)/></dd>
+                        <dt>"Tenant"</dt><dd><Id id=request.tenant_id.clone() href=format!("/tenants/{}", request.tenant_id)/></dd>
+                        <dt>"Asked"</dt><dd><Time at=request.created_at.clone()/></dd>
+                        <dt>"State"</dt><dd>{request.state.clone()}</dd>
+                        <dt>"Decided"</dt><dd>{decided_view(&request)}</dd>
+                    </dl>
+                    {pending.then(|| view! {
+                        <form class="card" on:submit=approve>
+                            <Field label="Roles to give in the tenant" value=roles placeholder="comma-separated keys; none for a plain membership"/>
+                            <div class="row">
+                                <button type="submit">"Approve"</button>
+                                <button type="button" class="danger" on:click=move |_| deny(console, id.get_untracked(), error, decided)>"Deny…"</button>
+                            </div>
+                        </form>
+                    })}
+                }
+            })}
+        </Gated>
     }
 }
