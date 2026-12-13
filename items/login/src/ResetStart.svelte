@@ -2,6 +2,8 @@
   // Asks for a password reset link (`r[oidc.provider.login-page.password-reset]`).
   // Konklav accepts every address, so the answer is the same either way.
 
+  import { limit } from "./lib/limit.svelte";
+
   interface Props {
     title: string;
     busy: boolean;
@@ -46,7 +48,7 @@
         bind:value={identifier}
       />
     </label>
-    <button type="submit" disabled={busy}>Send reset link</button>
+    <button type="submit" disabled={busy || limit.active}>Send reset link</button>
   </form>
 {/if}
 

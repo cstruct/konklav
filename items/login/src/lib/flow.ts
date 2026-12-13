@@ -1,5 +1,6 @@
 // The page's decisions, kept apart from the DOM so they can be tested.
 
+import { KonklavError } from "./api";
 import { isNative, prompts, type LoginRequest } from "./login-request";
 
 /** What the page does once it knows the request and whether someone is signed in. */
@@ -49,15 +50,81 @@ export function tenantToEnter(request: LoginRequest | null, currentTenant: strin
   return wanted && wanted !== currentTenant ? wanted : null;
 }
 
+const UNAVAILABLE = "Sign-in isn't available right now. Try again later, and tell an administrator if it keeps happening.";
+
+/**
+ * A sentence for Konklav's error `code` (with the response's `status` for
+ * codes the page doesn't know). Codes are stable; Konklav's `message` may
+ * change between releases, so the page never shows it.
+ */
+// r[impl oidc.provider.login-page.errors]
+export function codeText(code: string | undefined, status: number): string {
+  switch (code) {
+    case "INVALID_REQUEST":
+      return "That wasn't accepted. Check what you entered and try again.";
+    case "UNAUTHENTICATED":
+    case "SESSION_ENDED":
+      return "Your sign-in has ended. Sign in again.";
+    case "INVALID_CREDENTIALS":
+      return "That isn't right. Check it and try again.";
+    case "FORBIDDEN":
+      return "You aren't allowed to do that.";
+    case "NOT_FOUND":
+      return "That isn't available here.";
+    case "CONFLICT":
+      return "That conflicts with something that already exists.";
+    case "SUBJECT_ERASED":
+      return "This account no longer exists.";
+    case "RATE_LIMITED":
+      // The page counts the wait down beside this (`limit.svelte.ts`).
+      return "Too many attempts.";
+    case "OVERLOADED":
+      return "Sign-in is busy right now. Try again in a moment.";
+    case "INTERNAL":
+      return "Something went wrong on the server. Try again, and tell an administrator if it keeps happening.";
+    case "SIGNING_KEY_UNAVAILABLE":
+    case "CLAIMS_HOOK_UNAVAILABLE":
+    case "DATABASE_UNAVAILABLE":
+    case "MIGRATIONS_PENDING":
+      return UNAVAILABLE;
+    default:
+      // New codes may be added: go by the status, as Konklav advises.
+      if (status >= 500) return UNAVAILABLE;
+      return `Something went wrong (${code ?? status}). Try again.`;
+  }
+}
+
+/** A sentence for anything a page action threw. */
+export function errorText(error: unknown): string {
+  if (error instanceof KonklavError) return codeText(error.code, error.status);
+  // WebAuthn's refusals, such as a passkey this site can't use.
+  if (typeof DOMException !== "undefined" && error instanceof DOMException)
+    return "Your browser couldn't use a passkey here. Try another way to sign in.";
+  // What `fetch` throws when it gets no answer at all.
+  if (error instanceof TypeError) return "Couldn't reach the server. Check your connection and try again.";
+  // The page's own errors are written for people already.
+  if (error instanceof Error) return error.message;
+  return "Something went wrong. Try again.";
+}
+
 /** A message for a failed sign-in, by Konklav's error code. */
 export function signInError(code: string | undefined, fallback: string): string {
   switch (code) {
     case "INVALID_CREDENTIALS":
       return "That email address and password don't match.";
-    case "RATE_LIMITED":
-      return "Too many attempts. Wait a while and try again.";
-    case "OVERLOADED":
-      return "Sign-in is busy right now. Try again in a moment.";
+    default:
+      return fallback;
+  }
+}
+
+/** A message for a failed password change, by Konklav's error code. */
+// r[impl oidc.provider.login-page.password-change]
+export function passwordChangeError(code: string | undefined, fallback: string): string {
+  switch (code) {
+    case "INVALID_CREDENTIALS":
+      return "Your current password isn't right.";
+    case "INVALID_REQUEST":
+      return `Konklav didn't accept that password. Use at least ${MIN_PASSWORD_LENGTH} characters.`;
     default:
       return fallback;
   }
@@ -75,7 +142,7 @@ export function federationError(error: string): string {
     case "provider_error":
       return "The identity provider refused the sign-in.";
     default:
-      return `The identity provider sign-in failed (${error}).`;
+      return "The identity provider sign-in failed. Try again, or sign in another way.";
   }
 }
 
@@ -176,7 +243,7 @@ export function resetError(code: string | undefined, fallback: string): string {
     case "INVALID_CREDENTIALS":
       return "This reset link has expired or was already used. Ask for a new one.";
     case "INVALID_REQUEST":
-      return fallback;
+      return `Konklav didn't accept that password. Use at least ${MIN_PASSWORD_LENGTH} characters.`;
     default:
       return signInError(code, fallback);
   }

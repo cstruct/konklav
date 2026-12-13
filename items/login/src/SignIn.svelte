@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { limit } from "./lib/limit.svelte";
   import { requester, type LoginRequest } from "./lib/login-request";
   import type { IdentityProvider, Settings } from "./lib/settings";
 
@@ -14,6 +15,11 @@
     passkeys: boolean;
     onPassword: (identifier: string, password: string) => void;
     onPasskey: () => void;
+    /**
+     * Offers passkeys in the email field's autofill until the signal
+     * aborts, which it does before any other sign-in starts.
+     */
+    onAutofill?: (signal: AbortSignal) => void;
     onProvider: (provider: IdentityProvider) => void;
     onCancel?: () => void;
     /** Offers a password reset link, when the deployment delivers them. */
@@ -32,6 +38,7 @@
     passkeys,
     onPassword,
     onPasskey,
+    onAutofill,
     onProvider,
     onCancel,
     onForgot,
@@ -44,10 +51,38 @@
 
   const others = $derived(passkeys || settings.identity_providers.length > 0);
 
+  // r[impl oidc.provider.login-page.passkey-autofill]
+  // Autofill is offered while nothing else is under way, and withdrawn
+  // before anything else starts.
+  let autofill: AbortController | null = null;
+  $effect(() => {
+    if (busy || !onAutofill) return;
+    const controller = new AbortController();
+    autofill = controller;
+    onAutofill(controller.signal);
+    return () => controller.abort();
+  });
+
+  function stopAutofill() {
+    autofill?.abort();
+    autofill = null;
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    stopAutofill();
     onPassword(identifier.trim(), password);
     password = "";
+  }
+
+  function passkey() {
+    stopAutofill();
+    onPasskey();
+  }
+
+  function provider(chosen: IdentityProvider) {
+    stopAutofill();
+    onProvider(chosen);
   }
 </script>
 
@@ -95,7 +130,7 @@
       bind:value={password}
     />
   </label>
-  <button type="submit" disabled={busy}>Sign in</button>
+  <button type="submit" disabled={busy || limit.active}>Sign in</button>
   {#if onForgot}
     <button type="button" class="link" disabled={busy} onclick={onForgot}>Forgot your password?</button>
   {/if}
@@ -111,11 +146,11 @@
   <div class="divider">or</div>
   <div class="stack">
     {#if passkeys}
-      <button type="button" class="secondary" disabled={busy} onclick={onPasskey}>Sign in with a passkey</button>
+      <button type="button" class="secondary" disabled={busy || limit.active} onclick={passkey}>Sign in with a passkey</button>
     {/if}
-    {#each settings.identity_providers as provider (provider.id)}
-      <button type="button" class="secondary" disabled={busy} onclick={() => onProvider(provider)}>
-        Continue with {provider.name}
+    {#each settings.identity_providers as choice (choice.id)}
+      <button type="button" class="secondary" disabled={busy} onclick={() => provider(choice)}>
+        Continue with {choice.name}
       </button>
     {/each}
   </div>

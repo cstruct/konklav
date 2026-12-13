@@ -3,6 +3,7 @@
   // them, or sign in as someone else (`r[oidc.provider.login-page.invites]`).
 
   import { claimsOf } from "./lib/api";
+  import { limit } from "./lib/limit.svelte";
 
   interface Props {
     title: string;
@@ -25,6 +26,6 @@
   <p class="error" role="alert">{message}</p>
 {/if}
 <div class="stack">
-  <button type="button" disabled={busy} onclick={onAccept}>Accept invite</button>
+  <button type="button" disabled={busy || limit.active} onclick={onAccept}>Accept invite</button>
   <button type="button" class="secondary" disabled={busy} onclick={onSwitch}>Use another account</button>
 </div>

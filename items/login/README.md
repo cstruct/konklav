@@ -29,13 +29,19 @@ without the deployment writing a login application of its own.
     requires it, setting up an authenticator app first when the account has
     no factor yet and awaits MFA setup, as one signed up with an invite that
     requires MFA does
-  - passkeys, when `passkeys` is configured
+  - passkeys, when `passkeys` is configured, with the button or from the
+    email field's autofill where the browser offers passkeys there
   - identity providers, OpenID providers and GitHub alike, one button
     each, with MFA afterwards when the provider requires local factors
-- Without a login request, showing who is signed in, setting up an
+- Without a login request, showing who is signed in, changing the password
+  (which signs the person out everywhere else), setting up an
   authenticator app (a TOTP factor, after proving the password or a
-  passkey again when the sign-in is over ten minutes old), and signing
-  out, which ends every client session started from that sign-in.
+  passkey again when the sign-in is over ten minutes old), signing out
+  everywhere else, and signing out, which ends every client session
+  started from that sign-in.
+- Explaining every failure in its own words, chosen by Konklav's error
+  code rather than its message, and, when Konklav rate-limits attempts,
+  counting down its `Retry-After` with retrying disabled until then.
 - Password reset, when `login_page.password_reset` is on: asking for a
   reset link, and choosing a new password from one
   (`/login/#reset=<token>`).

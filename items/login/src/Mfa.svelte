@@ -8,7 +8,8 @@
   import { onMount } from "svelte";
 
   import { KonklavError, type Konklav, type Tokens } from "./lib/api";
-  import { groupedSecret, setsUpFactor } from "./lib/flow";
+  import { errorText, groupedSecret, setsUpFactor } from "./lib/flow";
+  import { limit } from "./lib/limit.svelte";
   import Qr from "./Qr.svelte";
 
   interface Factor {
@@ -44,7 +45,7 @@
   const factor = $derived(factors.find((f) => f.id === chosen));
   const label = (f: Factor) =>
     f.kind === "totp" ? "Authenticator app" : f.kind === "email_code" ? "Code by email" : f.kind;
-  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const message = errorText;
 
   async function list() {
     // A partial session sees only its active factors.
@@ -168,7 +169,7 @@
         bind:value={code}
       />
     </label>
-    <button type="submit" disabled={busy}>Turn on and continue</button>
+    <button type="submit" disabled={busy || limit.active}>Turn on and continue</button>
   </form>
 {:else if factors.length > 0}
   <form onsubmit={submit}>
@@ -183,7 +184,7 @@
       </label>
     {/if}
     {#if factor?.kind === "email_code" && !sent}
-      <button type="button" disabled={busy} onclick={send}>Email me a code</button>
+      <button type="button" disabled={busy || limit.active} onclick={send}>Email me a code</button>
     {:else}
       {#if factor?.kind === "email_code"}
         <p class="muted">We've sent a code to your email address.</p>
@@ -201,7 +202,7 @@
           bind:value={code}
         />
       </label>
-      <button type="submit" disabled={busy}>Continue</button>
+      <button type="submit" disabled={busy || limit.active}>Continue</button>
     {/if}
   </form>
   {#if more}

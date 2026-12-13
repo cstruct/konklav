@@ -59,11 +59,33 @@ export function assertionJson(credential: PublicKeyCredential): Record<string, u
   };
 }
 
-/** Asks the browser for a passkey; null when the person cancels. */
-export async function getAssertion(json: RequestOptionsJson): Promise<Record<string, unknown> | null> {
+/**
+ * Whether the browser offers passkeys in a field's autofill (conditional
+ * mediation, `autocomplete="… webauthn"`).
+ */
+export async function autofillSupported(): Promise<boolean> {
+  if (!supported()) return false;
+  try {
+    return (await PublicKeyCredential.isConditionalMediationAvailable?.()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the browser for a passkey; null when the person cancels or `signal`
+ * aborts. With `conditional`, the browser offers passkeys in autofill
+ * instead of a dialog, and waits until one is chosen.
+ */
+export async function getAssertion(
+  json: RequestOptionsJson,
+  { conditional = false, signal }: { conditional?: boolean; signal?: AbortSignal } = {},
+): Promise<Record<string, unknown> | null> {
   try {
     const credential = (await navigator.credentials.get({
       publicKey: requestOptions(json),
+      ...(conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
+      signal,
     })) as PublicKeyCredential | null;
     return credential ? assertionJson(credential) : null;
   } catch (error) {

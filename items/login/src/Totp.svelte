@@ -7,7 +7,8 @@
   import { onMount } from "svelte";
 
   import { KonklavError, claimsOf, type Konklav } from "./lib/api";
-  import { groupedSecret, needsStepUp } from "./lib/flow";
+  import { errorText, groupedSecret, needsStepUp } from "./lib/flow";
+  import { limit } from "./lib/limit.svelte";
   import { getAssertion, type RequestOptionsJson } from "./lib/webauthn";
   import Qr from "./Qr.svelte";
 
@@ -41,7 +42,7 @@
   let password = $state("");
   let code = $state("");
 
-  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const message = errorText;
   const grouped = groupedSecret;
 
   async function work(task: () => Promise<void>) {
@@ -173,12 +174,12 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input name="password" type="password" autocomplete="current-password" required autofocus bind:value={password} />
     </label>
-    <button type="submit" disabled={busy}>Continue</button>
+    <button type="submit" disabled={busy || limit.active}>Continue</button>
   </form>
   {#if passkeys}
     <div class="divider">or</div>
     <div class="stack">
-      <button type="button" class="secondary" disabled={busy} onclick={stepUpWithPasskey}>Use a passkey</button>
+      <button type="button" class="secondary" disabled={busy || limit.active} onclick={stepUpWithPasskey}>Use a passkey</button>
     </div>
   {/if}
 {:else}
@@ -203,7 +204,7 @@
         bind:value={code}
       />
     </label>
-    <button type="submit" disabled={busy}>Turn on</button>
+    <button type="submit" disabled={busy || limit.active}>Turn on</button>
   </form>
 {/if}
 

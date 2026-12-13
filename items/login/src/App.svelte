@@ -2,7 +2,8 @@
   // The login page. Konklav sends the browser here with
   // `?login_request=<id>` when an OIDC client or a native app on this
   // computer starts a sign-in; opened without one, it shows who is signed
-  // in, and lets them set up an authenticator app. It also handles two
+  // in, and lets them change their password, set up an authenticator app
+  // and sign out everywhere else. It also handles two
   // links, with their tokens in the fragment: `#reset=<token>` sets a new
   // password, and `#invite=<token>` redeems an invite.
   //
@@ -13,25 +14,31 @@
   import { onMount } from "svelte";
 
   import Account from "./Account.svelte";
+  import ChangePassword from "./ChangePassword.svelte";
   import Confirm from "./Confirm.svelte";
   import InviteConfirm from "./InviteConfirm.svelte";
   import Mfa from "./Mfa.svelte";
   import NewPassword from "./NewPassword.svelte";
+  import RateLimit from "./RateLimit.svelte";
   import RequestAccess from "./RequestAccess.svelte";
   import ResetStart from "./ResetStart.svelte";
   import SignIn from "./SignIn.svelte";
   import Totp from "./Totp.svelte";
+  import { changePassword, signOutOthers } from "./lib/account";
   import { Konklav, KonklavError, apiBase, claimsOf, type Tokens } from "./lib/api";
+  import { offerPasskeys } from "./lib/autofill";
   import { thumbprint } from "./lib/dpop";
   import {
     NoAccess,
     accessRequestPath,
     afterNoAccess,
     afterRefusedAccept,
+    errorText,
     federationError,
     inviteError,
     inviteStep,
     needsConfirmation,
+    passwordChangeError,
     resetError,
     shouldRestore,
     signInError,
@@ -52,14 +59,20 @@
     type LoginRequest,
   } from "./lib/login-request";
   import { DEFAULTS, load, type IdentityProvider, type Settings } from "./lib/settings";
-  import { getAssertion, supported as passkeysSupported, type RequestOptionsJson } from "./lib/webauthn";
+  import {
+    autofillSupported,
+    getAssertion,
+    supported as passkeysSupported,
+    type RequestOptionsJson,
+  } from "./lib/webauthn";
 
   type View =
     | { kind: "loading" }
-    | { kind: "message"; text: string }
+    | { kind: "message"; text: string; retry?: boolean }
     | { kind: "sign-in"; message?: string; notice?: string }
     | { kind: "mfa" }
-    | { kind: "account"; notice?: string }
+    | { kind: "account"; notice?: string; message?: string }
+    | { kind: "change-password"; message?: string }
     | { kind: "totp" }
     | { kind: "reset-start"; sent: boolean; message?: string }
     | { kind: "reset"; message?: string }
@@ -88,7 +101,7 @@
   /** Whether signing in already redeemed the invite, before MFA. */
   let inviteRedeemed = false;
 
-  const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+  const message = errorText;
 
   function leave(url: string) {
     view = { kind: "leaving" };
@@ -117,7 +130,8 @@
         await konklav.tokens("POST", "/login/tenant", { tenant });
       } catch (error) {
         // Not a member, or the tenant isn't active.
-        if (error instanceof KonklavError && error.code === "FORBIDDEN") throw new NoAccess(tenant, error.message);
+        if (error instanceof KonklavError && error.code === "FORBIDDEN")
+          throw new NoAccess(tenant, "This account doesn't have access to what you're signing in to.");
         throw error;
       }
     }
@@ -303,6 +317,36 @@
       await signedIn(tokens);
     });
 
+  /** A passkey sign-in, once the browser has a passkey's assertion. */
+  const passkeySignIn = (ceremony: string, credential: Record<string, unknown>) =>
+    attempt(async () => {
+      const tokens = await konklav.tokens("POST", "/login/passkey", { ceremony, credential, client: "browser" });
+      await signedIn(tokens);
+    });
+
+  /** Offers passkeys in the sign-in form's autofill until `signal` aborts. */
+  async function autofill(signal: AbortSignal) {
+    if (!(await autofillSupported()) || signal.aborted) return;
+    try {
+      await offerPasskeys(
+        async (round) => {
+          const { ceremony, options } = await konklav.call<{ ceremony: string; options: RequestOptionsJson }>(
+            "POST",
+            "/login/passkey/options",
+            {},
+          );
+          if (round.aborted) return null;
+          const credential = await getAssertion(options, { conditional: true, signal: round });
+          return credential ? { ceremony, credential } : null;
+        },
+        ({ ceremony, credential }) => passkeySignIn(ceremony, credential),
+        signal,
+      );
+    } catch {
+      // Autofill is a convenience: the passkey button still works.
+    }
+  }
+
   const provider = (chosen: IdentityProvider) =>
     attempt(async () => {
       rememberForReturn(id);
@@ -372,6 +416,24 @@
         view = { kind: "sign-in", notice: "Your password has been changed. Sign in with the new one." };
       },
       (code, text) => (view = { kind: "reset", message: resetError(code, text) }),
+    );
+
+  const changeOwnPassword = (current: string, secret: string) =>
+    busyWith(
+      async () => {
+        const notice = await changePassword(konklav, current, secret);
+        view = { kind: "account", notice };
+      },
+      (code, text) => (view = { kind: "change-password", message: passwordChangeError(code, text) }),
+    );
+
+  const endOtherSessions = () =>
+    busyWith(
+      async () => {
+        const notice = await signOutOthers(konklav);
+        view = { kind: "account", notice };
+      },
+      (_code, text) => (view = { kind: "account", message: text }),
     );
 
   /** An emailed invite, redeemed with the password of its address. */
@@ -468,19 +530,25 @@
 
   onMount(() => {
     main().catch((error) => {
-      view = { kind: "message", text: `Something went wrong: ${message(error)}` };
+      view = { kind: "message", text: message(error), retry: true };
     });
   });
 </script>
 
 <main>
   <div class="card" aria-live="polite">
+    <RateLimit />
     {#if view.kind === "loading" || view.kind === "leaving"}
       <h1>{settings.title}</h1>
       <p class="muted">{view.kind === "loading" ? "Checking for a sign-in…" : "Signing you in…"}</p>
     {:else if view.kind === "message"}
       <h1>{settings.title}</h1>
       <p>{view.text}</p>
+      {#if view.retry}
+        <div class="stack">
+          <button type="button" onclick={() => location.reload()}>Try again</button>
+        </div>
+      {/if}
     {:else if view.kind === "sign-in"}
       <SignIn
         {settings}
@@ -492,6 +560,7 @@
         passkeys={settings.passkeys && passkeysSupported()}
         onPassword={password}
         onPasskey={passkey}
+        onAutofill={settings.passkeys && passkeysSupported() ? autofill : undefined}
         onProvider={provider}
         onCancel={request ? cancel : undefined}
         onForgot={settings.password_reset ? () => (view = { kind: "reset-start", sent: false }) : undefined}
@@ -582,8 +651,19 @@
         token={konklav.accessToken ?? ""}
         {busy}
         notice={view.notice}
+        message={view.message}
         onTotp={() => (view = { kind: "totp" })}
+        onChangePassword={() => (view = { kind: "change-password" })}
+        onSignOutOthers={endOtherSessions}
         onSignOut={signOut}
+      />
+    {:else if view.kind === "change-password"}
+      <ChangePassword
+        title={settings.title}
+        {busy}
+        message={view.message}
+        onSubmit={changeOwnPassword}
+        onBack={() => (view = { kind: "account" })}
       />
     {:else if view.kind === "totp"}
       <Totp

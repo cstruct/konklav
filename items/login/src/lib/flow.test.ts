@@ -4,12 +4,16 @@ import {
   accessRequestPath,
   afterNoAccess,
   afterRefusedAccept,
+  codeText,
+  errorText,
+  federationError,
   groupedSecret,
   inviteError,
   inviteStep,
   needsConfirmation,
   needsStepUp,
   newPasswordProblem,
+  passwordChangeError,
   resetError,
   setsUpFactor,
   shouldRestore,
@@ -18,7 +22,7 @@ import {
   type InvitePreview,
 } from "./flow";
 import { path, requestId, requester, type LoginRequest } from "./login-request";
-import { apiBase } from "./api";
+import { KonklavError, apiBase, retryAfterSeconds } from "./api";
 import { decode, encode } from "./base64url";
 
 const request = (prompt?: string, extra: Partial<LoginRequest> = {}): LoginRequest => ({
@@ -202,10 +206,8 @@ describe("resetError", () => {
   it("asks for a new link when the token is spent", () => {
     expect(resetError("INVALID_CREDENTIALS", "x")).toMatch(/Ask for a new one/);
   });
-  it("passes Konklav's own reason for a refused password", () => {
-    expect(resetError("INVALID_REQUEST", "passwords need at least 8 characters")).toBe(
-      "passwords need at least 8 characters",
-    );
+  it("explains a refused password in the page's own words", () => {
+    expect(resetError("INVALID_REQUEST", "x")).toMatch(/at least 8 characters/);
   });
 });
 
@@ -243,5 +245,79 @@ describe("setsUpFactor", () => {
 describe("groupedSecret", () => {
   it("groups a seed in fours", () => {
     expect(groupedSecret("ABCDEFGHIJ")).toBe("ABCD EFGH IJ");
+  });
+});
+
+// r[verify oidc.provider.login-page.errors]
+describe("errorText", () => {
+  const error = (status: number, code: string, message = "the server's own words") =>
+    new KonklavError(status, { error: { code, message } });
+
+  it("never shows Konklav's message", () => {
+    for (const [status, code] of [
+      [400, "INVALID_REQUEST"],
+      [401, "UNAUTHENTICATED"],
+      [401, "INVALID_CREDENTIALS"],
+      [401, "SESSION_ENDED"],
+      [403, "FORBIDDEN"],
+      [404, "NOT_FOUND"],
+      [409, "CONFLICT"],
+      [409, "SUBJECT_ERASED"],
+      [429, "RATE_LIMITED"],
+      [500, "INTERNAL"],
+      [503, "OVERLOADED"],
+      [503, "DATABASE_UNAVAILABLE"],
+      [418, "SOMETHING_NEW"],
+    ] as const) {
+      expect(errorText(error(status, code))).not.toMatch(/server's own words/);
+    }
+  });
+  it("says a session has ended", () => {
+    expect(errorText(error(401, "SESSION_ENDED"))).toMatch(/Sign in again/);
+  });
+  it("goes by the status for a code it doesn't know", () => {
+    expect(codeText("SOMETHING_NEW", 503)).toMatch(/isn't available right now/);
+    expect(codeText("SOMETHING_NEW", 400)).toMatch(/SOMETHING_NEW/);
+    expect(codeText(undefined, 502)).toMatch(/isn't available right now/);
+  });
+  it("says the network failed when fetch got no answer", () => {
+    expect(errorText(new TypeError("Failed to fetch"))).toMatch(/Couldn't reach the server/);
+  });
+  it("keeps the page's own sentences", () => {
+    expect(errorText(new Error("That password isn't right."))).toBe("That password isn't right.");
+  });
+});
+
+describe("federationError", () => {
+  it("doesn't show a code it doesn't know", () => {
+    expect(federationError("weird_code")).not.toMatch(/weird_code/);
+  });
+});
+
+describe("retryAfterSeconds", () => {
+  const now = Date.parse("2026-12-13T10:00:00Z");
+  it("reads delay-seconds", () => {
+    expect(retryAfterSeconds("75", now)).toBe(75);
+  });
+  it("reads an HTTP date", () => {
+    expect(retryAfterSeconds("Sun, 13 Dec 2026 10:01:30 GMT", now)).toBe(90);
+    expect(retryAfterSeconds("Sun, 13 Dec 2026 09:59:00 GMT", now)).toBe(0);
+  });
+  it("is undefined when absent or unreadable", () => {
+    expect(retryAfterSeconds(null, now)).toBeUndefined();
+    expect(retryAfterSeconds("soon", now)).toBeUndefined();
+  });
+});
+
+// r[verify oidc.provider.login-page.password-change]
+describe("passwordChangeError", () => {
+  it("says the current password is wrong", () => {
+    expect(passwordChangeError("INVALID_CREDENTIALS", "x")).toMatch(/current password isn't right/);
+  });
+  it("explains a refused new password", () => {
+    expect(passwordChangeError("INVALID_REQUEST", "x")).toMatch(/at least 8 characters/);
+  });
+  it("leaves other codes to the general text", () => {
+    expect(passwordChangeError("RATE_LIMITED", "general")).toBe("general");
   });
 });

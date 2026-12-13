@@ -3,6 +3,7 @@
   // invite's address, or for signing up with an invite.
 
   import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "./lib/flow";
+  import { limit } from "./lib/limit.svelte";
 
   interface Props {
     title: string;
@@ -98,7 +99,7 @@
       />
     </label>
   {/if}
-  <button type="submit" disabled={busy}>{label}</button>
+  <button type="submit" disabled={busy || limit.active}>{label}</button>
 </form>
 
 {#if onBack}

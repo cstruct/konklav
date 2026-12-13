@@ -6,6 +6,17 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+### Added
+
+- The login page changes the password of the person signed in, from the current one, and says that this signed them out everywhere else.
+- The login page signs the person out everywhere else (`POST /v1/sign-out/others`), after asking.
+- The login page offers passkeys in the email field's autofill, where the browser supports it, renewing the request before its five-minute ceremony expires.
+
+### Changed
+
+- The login page explains every failure in its own words, chosen by the error code; it no longer shows Konklav's error `message`, which may change between releases. A failure with no answer from the server says so, and a failure while the page loads offers to try again.
+- When Konklav rate-limits attempts, the login page counts down the wait its `Retry-After` names and keeps retrying disabled until then.
+
 ## [1.15.0] - 2026-12-09
 
 ### Added

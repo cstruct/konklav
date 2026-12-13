@@ -284,6 +284,33 @@ factor only with a code from it. When the session authenticated too long ago to 
 factors (`authn.mfa.management`), the page MUST ask the person to prove
 their password or a passkey again (step-up) first.
 
+r[oidc.provider.login-page.password-change]
+A person signed in on the login page without a login request MUST be able
+to change their password by giving the current one and typing the new one
+twice. Once it is changed, the page MUST say that they were signed out
+everywhere else, since a password change ends the subject's other
+sessions.
+
+r[oidc.provider.login-page.sign-out-others]
+A person signed in on the login page without a login request MUST be able
+to end every other session of theirs (`session.sign-out-others`), keeping
+the page's own, after confirming it.
+
+r[oidc.provider.login-page.errors]
+The login page MUST describe a failed call by its error code
+(`platform.error.typed-codes`), never by the error's `message`, which may
+change between releases. When Konklav answers `RATE_LIMITED` with
+`Retry-After` (`platform.error.retry-after`), the page MUST show how long
+until the person can try again, and MUST NOT offer to retry before then.
+
+r[oidc.provider.login-page.passkey-autofill]
+Where the deployment configures passkeys and the browser supports
+conditional mediation, the login page's sign-in form MUST offer the
+person's passkeys in the browser's autofill of the email field, and MUST
+cancel that request before starting any other sign-in. It MUST start a new
+request before the old one's ceremony expires, so a passkey chosen later
+still signs in.
+
 r[oidc.provider.login-page.mfa-setup]
 When signing in or signing up leaves a partial session whose subject has no
 active MFA factor, and the credential awaits MFA setup (`authn.mfa.setup`),
