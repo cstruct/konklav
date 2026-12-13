@@ -128,6 +128,13 @@ The control plane MUST show a subject's MFA factors with their kind,
 whether they are active and, for email-code factors, their address. It
 MUST NOT show a factor's seed or codes.
 
+r[authn.credential.own-listing]
+A subject in a full session MUST be able to list its own active
+credentials with their kind and when each was created, and with the email
+address or phone number a credential signs in with, or the identity
+provider and email address of a federated one. It MUST NOT see a
+credential's secret, hash, seed or provider subject.
+
 r[authn.mfa.amr]
 Every session MUST record the authentication methods used, as `amr`
 values, together with the time of the last authentication. A method MUST use

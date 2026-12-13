@@ -711,13 +711,10 @@ fn link_invite() -> konklav_api::CreateInvite {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_invite_links_to_the_login_page_where_the_server_serves_it() {
     let (app, base) = TestApp::serving(|auth, base| {
-        auth.login_page = Some(konklav_server::login_page::LoginPage {
-            title: "Sign in".into(),
-            passkeys: false,
-            password_reset: false,
-            identity_providers: Vec::new(),
-            return_to: konklav_server::login_page::LoginPage::url(base),
-        });
+        auth.login_page = Some(konklav_server::login_page::LoginPage::plain(
+            "Sign in",
+            konklav_server::login_page::LoginPage::url(base),
+        ));
     })
     .await;
     operator(&app).await;
