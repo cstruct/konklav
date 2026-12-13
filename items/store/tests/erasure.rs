@@ -1149,6 +1149,27 @@ const DECISIONS: &[Table] = &[
         personal: &[],
         unreported: &[],
     },
+    // Ids, routes, times and statuses (`audit.erasure`): no control-plane
+    // path names a person other than by an id, and no body is kept. An
+    // erased subject's records stay, naming the id its tombstone keeps.
+    Table {
+        name: "audit_record",
+        plain: &[
+            "id",
+            "recorded_at",
+            "actor_subject_id",
+            "actor_session_id",
+            "operation",
+            "path",
+            "targets",
+            "created_id",
+            "target_ids",
+            "status",
+            "batch_id",
+        ],
+        personal: &[],
+        unreported: &[],
+    },
     Table {
         name: "backchannel_logout",
         plain: &[

@@ -621,6 +621,12 @@ the subject-facing surface, or the operator who made it on the control
 plane, none for the bootstrap token. Listing and getting an invite MUST
 show it. An idempotent repeat by someone else MUST keep the first inviter.
 
+r[authn.invite.list-filters]
+The control plane's invite listing MUST also filter by state (pending,
+redeemed, revoked or expired, as getting an invite reports it) and by the
+invited email address, compared as it was normalized when the invite was
+made, alone or together with its other filters.
+
 r[authn.invite.token-limits]
 Every check of an invite token, to redeem or to preview it, MUST count as
 an attempt from the client's address, failed until the token proves valid,

@@ -395,6 +395,35 @@ pub async fn list_for_subject(
         .collect()
 }
 
+/// The login identifiers of each of `subjects`' active passwords, email
+/// links, phone codes and secret keys, distinct and sorted. Subjects with
+/// none are absent.
+// r[impl subject.list.identifiers]
+pub async fn identifiers_of(
+    conn: &mut AsyncPgConnection,
+    subjects: &[SubjectId],
+) -> StoreResult<std::collections::HashMap<SubjectId, Vec<String>>> {
+    let ids: Vec<uuid::Uuid> = subjects.iter().map(|s| *s.as_uuid()).collect();
+    let rows: Vec<(uuid::Uuid, String)> = credential::table
+        .filter(credential::subject_id.eq_any(ids))
+        .filter(credential::revoked_at.is_null())
+        .filter(credential::kind.eq_any(["password", "email_link", "phone_otp", "secret_key"]))
+        .filter(credential::identifier.ne(""))
+        .select((credential::subject_id, credential::identifier))
+        .distinct()
+        .order((credential::subject_id, credential::identifier))
+        .load(conn)
+        .await?;
+    let mut found = std::collections::HashMap::<SubjectId, Vec<String>>::new();
+    for (subject, identifier) in rows {
+        found
+            .entry(SubjectId::from(subject))
+            .or_default()
+            .push(identifier);
+    }
+    Ok(found)
+}
+
 /// Replaces a credential's data in place. Only for changes that keep the
 /// same secret, such as rehashing under new parameters or rotating one
 /// slot of a secret key; replacing a password is [`insert`] plus

@@ -351,6 +351,7 @@ control-plane client.
 | The subject's ended sessions | Ids and times | After `retention.sessions_days` (default 30). |
 | Events about the subject | Ids | After `feed.retention_hours`. |
 | Row versions in history | Ids | After `history.retention_days` (default 90), when history is enabled. |
+| Audit records of changes to or by the subject | Ids, routes, times | After `retention.audit_days` (default 365). They hold no bodies (`r[audit.erasure]`; see [the audit log](audit.md)). |
 | Login attempts by address alone | A client address, tied to no subject | When the rate-limit window passes. |
 
 None of these needs anything from the operator.

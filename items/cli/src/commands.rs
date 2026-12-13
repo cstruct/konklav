@@ -8,9 +8,9 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand, ValueEnum};
 use konklav_api::{
-    AssignRole, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery, MfaRequirement,
-    PutRole, RevokeSessions, SessionFilter, SessionQuery, SubjectKind, SubjectQuery, TenantQuery,
-    TenantState,
+    AssignRole, AuditQuery, Batch, CreateInvite, CreateSubject, CreateTenant, InviteQuery,
+    InviteState, MfaRequirement, PutRole, RevokeSessions, SessionFilter, SessionQuery, SubjectKind,
+    SubjectQuery, TenantQuery, TenantState,
 };
 use konklav_cli::control::Target;
 use konklav_cli::{Error, Result, Session};
@@ -93,6 +93,83 @@ pub enum Kind {
     Service,
 }
 
+#[derive(Subcommand)]
+pub enum Audit {
+    /// List audit records, newest first.
+    List {
+        /// Only changes by this operator's subject.
+        #[arg(long)]
+        actor: Option<String>,
+        /// Only records naming this id, in their path or as created.
+        #[arg(long)]
+        target: Option<String>,
+        /// Only this operation, such as `PUT /v1/subjects/{id}`.
+        #[arg(long)]
+        operation: Option<String>,
+        /// Only records written at or after this time (RFC 3339).
+        #[arg(long)]
+        since: Option<String>,
+        /// Only records written before this time (RFC 3339).
+        #[arg(long)]
+        until: Option<String>,
+        #[command(flatten)]
+        page: Page,
+    },
+}
+
+const AUDIT: [(&str, &str); 5] = [
+    ("WHEN", "recorded_at"),
+    ("ACTOR", "actor"),
+    ("OPERATION", "operation"),
+    ("PATH", "path"),
+    ("CREATED", "created"),
+];
+
+pub async fn audit(session: &mut Session, json: bool, command: Audit) -> Result<ExitCode> {
+    match command {
+        Audit::List {
+            actor,
+            target,
+            operation,
+            since,
+            until,
+            page,
+        } => {
+            let query = AuditQuery {
+                actor: parse(actor.as_deref(), "--actor")?,
+                target,
+                operation,
+                since: time(since.as_deref(), "--since")?,
+                until: time(until.as_deref(), "--until")?,
+                before: parse(page.before.as_deref(), "--before")?,
+                limit: page.limit,
+            };
+            let found = session.audit(&query).await?;
+            show(json, &found, |v| paged(v, "records", &AUDIT))?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum InviteStateArg {
+    Pending,
+    Redeemed,
+    Revoked,
+    Expired,
+}
+
+impl From<InviteStateArg> for InviteState {
+    fn from(state: InviteStateArg) -> Self {
+        match state {
+            InviteStateArg::Pending => Self::Pending,
+            InviteStateArg::Redeemed => Self::Redeemed,
+            InviteStateArg::Revoked => Self::Revoked,
+            InviteStateArg::Expired => Self::Expired,
+        }
+    }
+}
+
 impl From<Kind> for SubjectKind {
     fn from(kind: Kind) -> Self {
         match kind {
@@ -109,6 +186,12 @@ pub enum Invites {
         /// Only invites to this tenant (an id, a key or `root`).
         #[arg(long)]
         tenant: Option<String>,
+        /// Only invites in this state.
+        #[arg(long, value_enum)]
+        state: Option<InviteStateArg>,
+        /// Only invites to this email address.
+        #[arg(long)]
+        email: Option<String>,
         #[command(flatten)]
         page: Page,
     },
@@ -295,6 +378,19 @@ fn parse<T: std::str::FromStr>(value: Option<&str>, what: &str) -> Result<Option
         .transpose()
 }
 
+/// An RFC 3339 time from a flag.
+fn time(value: Option<&str>, what: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>> {
+    value
+        .map(|value| {
+            value.parse().map_err(|_| {
+                Error::usage(format!(
+                    "{what} isn't an RFC 3339 time, such as 2026-12-01T00:00:00Z: {value:?}"
+                ))
+            })
+        })
+        .transpose()
+}
+
 /// Reads a JSON value from inline text, `@file` or `@-`.
 pub fn read_json(data: &str) -> Result<Value> {
     let text = match data.strip_prefix('@') {
@@ -404,10 +500,11 @@ const TENANT: [(&str, &str); 4] = [
     ("STATE", "state"),
     ("PARENT", "parent_id"),
 ];
-const SUBJECT: [(&str, &str); 4] = [
+const SUBJECT: [(&str, &str); 5] = [
     ("ID", "id"),
     ("KIND", "kind"),
     ("STATE", "state"),
+    ("SIGNS IN AS", "identifiers"),
     ("CREATED", "created_at"),
 ];
 const INVITE: [(&str, &str); 6] = [
@@ -576,15 +673,31 @@ pub async fn subjects(session: &mut Session, json: bool, command: Subjects) -> R
     Ok(ExitCode::SUCCESS)
 }
 
+fn invite_query(
+    tenant: Option<String>,
+    state: Option<InviteStateArg>,
+    email: Option<String>,
+    page: &Page,
+) -> Result<InviteQuery> {
+    Ok(InviteQuery {
+        tenant,
+        state: state.map(Into::into),
+        email,
+        metadata: None,
+        before: parse(page.before.as_deref(), "--before")?,
+        limit: page.limit,
+    })
+}
+
 pub async fn invites(session: &mut Session, json: bool, command: Invites) -> Result<ExitCode> {
     match command {
-        Invites::List { tenant, page } => {
-            let query = InviteQuery {
-                tenant,
-                metadata: None,
-                before: parse(page.before.as_deref(), "--before")?,
-                limit: page.limit,
-            };
+        Invites::List {
+            tenant,
+            state,
+            email,
+            page,
+        } => {
+            let query = invite_query(tenant, state, email, &page)?;
             let found = session.invites(&query).await?;
             show(json, &found, |v| paged(v, "invites", &INVITE))?;
         }

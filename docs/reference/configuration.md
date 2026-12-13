@@ -293,6 +293,15 @@ What the sweeper deletes. One instance at a time sweeps.
 | `sessions_days` | integer | 30 | Days a session is kept after it expired or was revoked. |
 | `sweep_interval_seconds` | integer | 300 | How often the sweeper runs. |
 | `batch_size` | integer | 1000 | The most rows one delete removes. |
+| `audit_days` | integer | 365 | Days an audit record is kept. |
+
+### `audit` (optional)
+
+The audit log of control-plane changes (see `GET /v1/audit`).
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `events` | bool | false | Also put each record on the change feed as an `audit.recorded` event, for shipping to a SIEM. |
 
 ### `history` (optional)
 

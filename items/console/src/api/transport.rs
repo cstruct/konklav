@@ -19,9 +19,13 @@ pub async fn send(request: &Request, token: Option<&str>) -> Result<(u16, String
         Method::Get => (Fetch::get(&url), "GET"),
         Method::Post => (Fetch::post(&url), "POST"),
         Method::Put => (Fetch::put(&url), "PUT"),
+        Method::Patch => (Fetch::patch(&url), "PATCH"),
         Method::Delete => (Fetch::delete(&url), "DELETE"),
     };
     builder = builder.header(CLIENT_HEADER.0, CLIENT_HEADER.1);
+    if let Some(etag) = &request.if_match {
+        builder = builder.header("if-match", etag);
+    }
     let presented = token.filter(|_| request.authenticated);
     match presented {
         Some(token) if scheme(token) == "DPoP" => {
@@ -33,6 +37,9 @@ pub async fn send(request: &Request, token: Option<&str>) -> Result<(u16, String
         None => builder = builder.header("dpop", &proof(method, &url, None).await?),
     }
     let prepared = match &request.body {
+        Some(body) if request.merge_patch => builder
+            .header("content-type", "application/merge-patch+json")
+            .body(body.to_string()),
         Some(body) => builder.json(body),
         None => builder.build(),
     }

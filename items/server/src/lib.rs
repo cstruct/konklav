@@ -2,6 +2,7 @@
 //! control-plane surfaces.
 
 pub mod access_requests;
+mod audit;
 pub mod batch_api;
 pub mod bootstrap;
 mod capabilities;
@@ -112,6 +113,8 @@ pub struct AuthContext {
     /// Base URLs DPoP proofs to Konklav's own surfaces may name; the issuer
     /// when empty.
     pub dpop_urls: Vec<String>,
+    /// Whether audit records also go on the change feed.
+    pub audit_events: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -269,6 +272,7 @@ impl AuthContext {
             batches: control.batches(),
             metadata_limit: control.metadata_limit(),
             dpop_urls: tokens.dpop_urls.clone(),
+            audit_events: false,
         }
     }
 }

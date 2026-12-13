@@ -9,8 +9,9 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::Extensions;
 use axum::http::request::Parts;
 use diesel_async::pooled_connection::deadpool::Object;
+use diesel_async::{AsyncConnection, TransactionManager};
 use konklav_store::{Connection, Pool};
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, OwnedMappedMutexGuard, OwnedMutexGuard};
 
 use crate::AppState;
 use crate::error::ApiError;
@@ -20,12 +21,26 @@ use crate::error::ApiError;
 #[derive(Clone)]
 pub(crate) struct Shared(pub(crate) Arc<Mutex<Object<Connection>>>);
 
+/// A connection a control-plane write runs on, checked out and put in a
+/// transaction the first time a handler asks, so the audit layer can write
+/// the change's record in the same transaction and commit both
+/// (`crate::audit`).
+#[derive(Clone)]
+pub(crate) struct Pending(pub(crate) Arc<Mutex<Option<Object<Connection>>>>);
+
+impl Pending {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(Mutex::new(None)))
+    }
+}
+
 /// A handler's source of database connections. Checking one out is
 /// deferred to [`Db::get`], so a handler can validate and hash before it
 /// holds a connection.
 pub(crate) struct Db {
     pool: Pool,
     shared: Option<Shared>,
+    pending: Option<Pending>,
 }
 
 impl Db {
@@ -33,15 +48,28 @@ impl Db {
         Self {
             pool: state.pool.clone(),
             shared: extensions.get::<Shared>().cloned(),
+            pending: extensions.get::<Pending>().cloned(),
         }
     }
 
-    /// A pooled connection, or the batch's.
+    /// A pooled connection, the batch's, or the write's.
     pub(crate) async fn get(&self) -> Result<Conn, ApiError> {
-        Ok(match &self.shared {
-            Some(Shared(conn)) => Conn::Shared(conn.clone().lock_owned().await),
-            None => Conn::Pooled(self.pool.get().await?),
-        })
+        if let Some(Shared(conn)) = &self.shared {
+            return Ok(Conn::Shared(conn.clone().lock_owned().await));
+        }
+        let Some(Pending(slot)) = &self.pending else {
+            return Ok(Conn::Pooled(self.pool.get().await?));
+        };
+        let mut slot = slot.clone().lock_owned().await;
+        if slot.is_none() {
+            let mut conn = self.pool.get().await?;
+            <Connection as AsyncConnection>::TransactionManager::begin_transaction(&mut *conn)
+                .await?;
+            *slot = Some(conn);
+        }
+        OwnedMutexGuard::try_map(slot, Option::as_mut)
+            .map(Conn::Pending)
+            .map_err(|_| ApiError::internal("the write's connection went missing"))
     }
 }
 
@@ -67,6 +95,7 @@ where
 pub(crate) enum Conn {
     Pooled(Object<Connection>),
     Shared(OwnedMutexGuard<Object<Connection>>),
+    Pending(OwnedMappedMutexGuard<Option<Object<Connection>>, Object<Connection>>),
 }
 
 impl Deref for Conn {
@@ -76,6 +105,7 @@ impl Deref for Conn {
         match self {
             Self::Pooled(conn) => conn,
             Self::Shared(conn) => conn,
+            Self::Pending(conn) => conn,
         }
     }
 }
@@ -85,6 +115,7 @@ impl DerefMut for Conn {
         match self {
             Self::Pooled(conn) => conn,
             Self::Shared(conn) => conn,
+            Self::Pending(conn) => conn,
         }
     }
 }

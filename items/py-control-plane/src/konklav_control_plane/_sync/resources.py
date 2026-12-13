@@ -237,11 +237,11 @@ class Subjects(_Resource[M]):
         identifier: str | None = None,
         metadata: MetadataFilter | None = None,
         limit: int | None = None,
-    ) -> Iterator[types.Subject]:
-        """Every matching subject, page after page."""
+    ) -> Iterator[types.ListedSubject]:
+        """Every matching subject, with what it signs in as, page after page."""
         params = {"kind": kind, "identifier": identifier, "metadata": metadata_filter(metadata), "limit": limit}
         for subject in self._direct._pages(path("subjects"), "subjects", params):
-            yield cast(types.Subject, subject)
+            yield cast(types.ListedSubject, subject)
 
     @operation("get_subject")
     def get(self: Subjects[Direct], id: str) -> types.SubjectDetail:
@@ -492,6 +492,60 @@ class SigningKeys(_Resource[M]):
         return self._do(Call("POST", path("signing-keys", kid, "revoke")))
 
 
+class Audit(_Resource[M]):
+    """The audit log: one record for each control-plane change that
+    succeeded. Reading it needs `konklav:audit:read`."""
+
+    @operation("list_audit_records")
+    def list(
+        self: Audit[Direct],
+        *,
+        actor: str | None = None,
+        target: str | None = None,
+        operation: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        before: str | None = None,
+        limit: int | None = None,
+    ) -> types.AuditPage:
+        """Records, newest first, optionally only `actor`'s, those naming the
+        id `target`, those of `operation` (such as
+        `"PUT /v1/subjects/{id}"`), or those written from `since` until
+        `until` (RFC 3339)."""
+        params = {
+            "actor": actor,
+            "target": target,
+            "operation": operation,
+            "since": since,
+            "until": until,
+            "before": before,
+            "limit": limit,
+        }
+        return cast(types.AuditPage, self._direct._get(path("audit"), params))
+
+    def iter(
+        self: Audit[Direct],
+        *,
+        actor: str | None = None,
+        target: str | None = None,
+        operation: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int | None = None,
+    ) -> Iterator[types.AuditRecord]:
+        """Every matching record, page after page."""
+        params = {
+            "actor": actor,
+            "target": target,
+            "operation": operation,
+            "since": since,
+            "until": until,
+            "limit": limit,
+        }
+        for record in self._direct._pages(path("audit"), "records", params):
+            yield cast(types.AuditRecord, record)
+
+
 class Catalog(_Resource[M]):
     @operation("get_catalog")
     def get(self: Catalog[Direct]) -> types.CatalogDocument:
@@ -735,6 +789,47 @@ class Shares(_Resource[M]):
 
 
 class RegisteredScopes(_Resource[M]):
+    @operation("list_registered_scopes")
+    def list(
+        self: RegisteredScopes[Direct],
+        *,
+        tenant: str | None = None,
+        kind: str | None = None,
+        state: types.RegisteredScopeState | None = None,
+        after: types.Scope | None = None,
+        limit: int | None = None,
+    ) -> types.RegisteredScopePage:
+        """Scopes in kind and then id order, active and removed, optionally
+        only `tenant`'s, of `kind` or in `state`. Pass a page's `next` as
+        `after` for the page that follows."""
+        params = {
+            "tenant": tenant,
+            "kind": kind,
+            "state": state,
+            "after_kind": after["kind"] if after else None,
+            "after_id": after["id"] if after else None,
+            "limit": limit,
+        }
+        return cast(types.RegisteredScopePage, self._direct._get(path("registered-scopes"), params))
+
+    def iter(
+        self: RegisteredScopes[Direct],
+        *,
+        tenant: str | None = None,
+        kind: str | None = None,
+        state: types.RegisteredScopeState | None = None,
+        limit: int | None = None,
+    ) -> Iterator[types.RegisteredScope]:
+        """Every matching scope, page after page."""
+        after: types.Scope | None = None
+        while True:
+            page = self.list(tenant=tenant, kind=kind, state=state, after=after, limit=limit)
+            for scope in page["scopes"]:
+                yield scope
+            after = page["next"]
+            if after is None:
+                return
+
     @overload
     def change(self: RegisteredScopes[Direct], body: types.RegisteredScopeChanges) -> Written[types.RegisteredScopeBatch]: ...
 
@@ -857,12 +952,22 @@ class Invites(_Resource[M]):
         *,
         tenant: str | None = None,
         metadata: MetadataFilter | None = None,
+        state: types.InviteState | None = None,
+        email: str | None = None,
         before: str | None = None,
         limit: int | None = None,
     ) -> types.InvitePage:
-        """Invites, newest first, optionally only those to `tenant` or whose
-        metadata matches, such as `metadata={"tenant_id": "t-1"}`."""
-        params = {"tenant": tenant, "metadata": metadata_filter(metadata), "before": before, "limit": limit}
+        """Invites, newest first, optionally only those to `tenant` or
+        `email`, in `state`, or whose metadata matches, such as
+        `metadata={"tenant_id": "t-1"}`."""
+        params = {
+            "tenant": tenant,
+            "metadata": metadata_filter(metadata),
+            "state": state,
+            "email": email,
+            "before": before,
+            "limit": limit,
+        }
         return cast(types.InvitePage, self._direct._get(path("invites"), params))
 
     def iter(
@@ -870,10 +975,18 @@ class Invites(_Resource[M]):
         *,
         tenant: str | None = None,
         metadata: MetadataFilter | None = None,
+        state: types.InviteState | None = None,
+        email: str | None = None,
         limit: int | None = None,
     ) -> Iterator[types.Invite]:
         """Every matching invite, page after page."""
-        params = {"tenant": tenant, "metadata": metadata_filter(metadata), "limit": limit}
+        params = {
+            "tenant": tenant,
+            "metadata": metadata_filter(metadata),
+            "state": state,
+            "email": email,
+            "limit": limit,
+        }
         for invite in self._direct._pages(path("invites"), "invites", params):
             yield cast(types.Invite, invite)
 

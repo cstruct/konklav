@@ -4,11 +4,13 @@
 //! relying surface.
 
 use axum::Json;
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use diesel_async::AsyncConnection;
 use konklav_api::{
     RecordRegisteredScope, RegisteredScope, RegisteredScopeBatch, RegisteredScopeChanges,
+    RegisteredScopePage, RegisteredScopeQuery, RegisteredScopeState,
 };
+use konklav_authz::Scope;
 use konklav_store::events;
 use konklav_store::registered_scopes::{self, Change};
 use utoipa_axum::router::OpenApiRouter;
@@ -24,7 +26,49 @@ use crate::{AppState, transport};
 pub(crate) fn registered_scopes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(record, remove))
-        .routes(routes!(batch))
+        .routes(routes!(batch, list))
+}
+
+/// Lists registered scopes.
+///
+/// Active and removed, in kind and then id order, optionally only one
+/// tenant's, one kind or one state.
+// r[impl authz.registered.list]
+#[utoipa::path(get, path = "/registered-scopes", operation_id = "list_registered_scopes", tag = "registered-scopes",
+    params(RegisteredScopeQuery),
+    responses((status = 200, body = RegisteredScopePage)))]
+async fn list(
+    db: Db,
+    Query(query): Query<RegisteredScopeQuery>,
+) -> Result<Json<RegisteredScopePage>, ApiError> {
+    let limit = query.limit.unwrap_or(50).clamp(1, 500);
+    let after = match (query.after_kind, query.after_id) {
+        (Some(kind), Some(id)) => Some(Scope { kind, id }),
+        (None, None) => None,
+        _ => {
+            return Err(ApiError::invalid_request(
+                "after_kind and after_id go together",
+            ));
+        }
+    };
+    let mut conn = db.get().await?;
+    let tenant = crate::tenant_refs::require_some(&mut conn, query.tenant.as_deref()).await?;
+    let filter = registered_scopes::ScopeFilter {
+        tenant,
+        kind: query.kind.as_deref(),
+        state: query.state.map(|state| match state {
+            RegisteredScopeState::Active => registered_scopes::RegisteredState::Active,
+            RegisteredScopeState::Removed => registered_scopes::RegisteredState::Removed,
+        }),
+    };
+    let found = registered_scopes::list_by(&mut conn, filter, after.as_ref(), limit).await?;
+    let next = (i64::try_from(found.len()) == Ok(limit))
+        .then(|| found.last().map(registered_scopes::RegisteredScope::scope))
+        .flatten();
+    Ok(Json(RegisteredScopePage {
+        scopes: found.into_iter().map(transport::registered_scope).collect(),
+        next,
+    }))
 }
 
 // r[impl authz.registered.capability]

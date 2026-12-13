@@ -30,6 +30,7 @@ Out of scope:
 - Typed commands:
   - `tenants list|get|create|suspend|activate`
   - `subjects list|get|create|disable|enable`
+  - `audit list`: the audit log of control-plane changes
   - `invites list|get|create|revoke`; a link-only invite is printed as its link to the login page when the server serves it (`item.cli.invite-link`)
   - `roles list|get|put|delete`
   - `assignments list|add|remove`
@@ -97,7 +98,8 @@ Every `list` that pages takes `--before ID` (continue after this id, the `next` 
 | `subjects get\|disable\|enable` | `SUBJECT` |
 | `subjects set-mfa` | `CREDENTIAL` (a password credential's id), `--mfa-factors N` (required; `0` for none), `--mfa-setup` (its person sets up an authenticator app when next signing in) |
 | `subjects create` | `--kind human\|service` (required) |
-| `invites list` | `--tenant TENANT` (only invites to it), `--before`, `--limit` |
+| `invites list` | `--tenant TENANT` (only invites to it), `--state STATE`, `--email ADDRESS`, `--before`, `--limit` |
+| `audit list` | `--actor SUBJECT`, `--target ID` (records naming it), `--operation "PUT /v1/subjects/{id}"`, `--since TIME`, `--until TIME`, `--before`, `--limit` |
 | `invites get\|revoke` | `INVITE` |
 | `invites create` | `--email ADDRESS`, or `--link` (the default without `--email`) for a link-only invite whose link to the login page, or token when the server serves none, is printed once; `--sign-up` (a newcomer may sign up with the link), `--mfa-factors N` (with `--sign-up`: the newcomer's account requires N MFA factors, and they set up an authenticator app while signing up), `--public-metadata JSON`, `--metadata JSON`, `--tenant TENANT`, `--role KEY` (in `--tenant`; repeat for more), `--global-role KEY` (a role of `root`, assigned globally; repeat for more; needs no tenant), `--expires-in-hours N` (default `72`) |
 | `roles list` | `TENANT` |

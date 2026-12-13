@@ -109,6 +109,7 @@ pub(crate) fn groups() -> Vec<(OpenApiRouter<AppState>, &'static str)> {
         (metadata_api::authz(), capabilities::AUTHZ),
         (metadata_api::invites(), capabilities::INVITES),
         (metadata_api::clients(), capabilities::CLIENTS),
+        (crate::audit::audit(), capabilities::AUDIT_READ),
     ]
 }
 
@@ -118,7 +119,9 @@ pub fn routes(state: &AppState) -> Router<AppState> {
     let routes = groups()
         .into_iter()
         .fold(Router::new(), |all, (group, capability)| {
+            // The guard runs first, so the audit layer knows the operator.
             let (router, _) = group
+                .route_layer(crate::audit::layer(state))
                 .route_layer(guard(state, Some(capability)))
                 .split_for_parts();
             all.merge(router)
@@ -234,6 +237,7 @@ async fn authorize_operator(
         return Ok(Operator {
             all: true,
             subject: None,
+            session: None,
         });
     }
     let mut conn = db.get().await?;
@@ -260,6 +264,7 @@ async fn authorize_operator(
     let operator = Operator {
         all,
         subject: Some(session.subject_id),
+        session: Some(session.id),
     };
     let Some(capability) = capability else {
         // r[impl platform.batch.caller]
@@ -308,6 +313,9 @@ fn last_cursor(revoked: &[(Session, Cursor)]) -> Option<Cursor> {
 // --- Subjects ---------------------------------------------------------------
 
 /// Lists subjects.
+///
+/// Each with the login identifiers it signs in with.
+// r[impl subject.list.identifiers]
 #[utoipa::path(get, path = "/subjects", tag = "subjects", params(SubjectQuery),
     responses((status = 200, body = SubjectPage)))]
 async fn list_subjects(
@@ -326,8 +334,16 @@ async fn list_subjects(
     let next = (i64::try_from(subjects.len()) == Ok(limit))
         .then(|| subjects.last().map(|s| s.id))
         .flatten();
+    let ids: Vec<_> = subjects.iter().map(|s| s.id).collect();
+    let mut identifiers = konklav_store::credentials::identifiers_of(&mut conn, &ids).await?;
     Ok(Json(SubjectPage {
-        subjects: subjects.iter().map(transport::subject).collect(),
+        subjects: subjects
+            .iter()
+            .map(|subject| api::ListedSubject {
+                subject: transport::subject(subject),
+                identifiers: identifiers.remove(&subject.id).unwrap_or_default(),
+            })
+            .collect(),
         next,
     }))
 }

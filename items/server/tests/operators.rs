@@ -1071,3 +1071,61 @@ fn responses_that_differ_from_the_api_document_fail() {
         &error,
     );
 }
+
+// r[verify subject.list.identifiers]
+#[tokio::test(flavor = "multi_thread")]
+async fn listed_subjects_say_what_they_sign_in_as() {
+    let app = TestApp::new().await;
+    let ada = app.human("ada@example.com", PASSWORD).await;
+    app.control(
+        Method::POST,
+        &format!("/v1/subjects/{ada}/credentials"),
+        Some(json!({"kind": "phone_otp", "identifier": "+46701234567"})),
+    )
+    .await;
+    let revoked = app
+        .control(
+            Method::POST,
+            &format!("/v1/subjects/{ada}/credentials"),
+            Some(json!({"kind": "email_link", "identifier": "old@example.com"})),
+        )
+        .await;
+    let revoked = revoked.body["credential"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    app.control(
+        Method::POST,
+        &format!("/v1/credentials/{revoked}/revoke"),
+        None,
+    )
+    .await;
+    let found = app
+        .control(Method::GET, "/v1/subjects?identifier=ada@example.com", None)
+        .await;
+    assert_eq!(found.status, StatusCode::OK, "{:?}", found.body);
+    assert_eq!(
+        found.body["subjects"][0]["identifiers"],
+        json!(["+46701234567", "ada@example.com"]),
+        "active ones only, sorted"
+    );
+    assert!(!found.body.to_string().contains(PASSWORD));
+
+    let bare = uuid::Uuid::now_v7();
+    app.control(
+        Method::PUT,
+        &format!("/v1/subjects/{bare}"),
+        Some(json!({"kind": "service"})),
+    )
+    .await;
+    let services = app
+        .control(Method::GET, "/v1/subjects?kind=service&limit=500", None)
+        .await;
+    let listed = services.body["subjects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == bare.to_string())
+        .unwrap();
+    assert_eq!(listed["identifiers"], json!([]));
+}

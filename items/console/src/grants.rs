@@ -18,10 +18,14 @@ pub enum Capability {
     Keys,
     Invites,
     Clients,
+    /// Recording relying systems' scopes.
+    Scopes,
+    /// Reading the audit log.
+    Audit,
 }
 
 impl Capability {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Subjects,
         Self::Erase,
         Self::Tenants,
@@ -30,6 +34,8 @@ impl Capability {
         Self::Invites,
         Self::Clients,
         Self::Keys,
+        Self::Scopes,
+        Self::Audit,
     ];
 
     /// The `konklav:` action that grants it.
@@ -44,6 +50,8 @@ impl Capability {
             Self::Keys => "konklav:keys:manage",
             Self::Invites => "konklav:invites:manage",
             Self::Clients => "konklav:clients:manage",
+            Self::Scopes => "konklav:scopes:register",
+            Self::Audit => "konklav:audit:read",
         }
     }
 
@@ -54,11 +62,13 @@ impl Capability {
             Self::Subjects => "Subjects, their credentials and personal data reports",
             Self::Erase => "Erasing subjects",
             Self::Tenants => "Tenants, memberships and access requests",
-            Self::Authz => "Catalog, templates, roles, assignments and entitlements",
+            Self::Authz => "Catalog, templates, roles, assignments, shares and entitlements",
             Self::Sessions => "Listing and revoking sessions",
             Self::Keys => "Signing keys",
-            Self::Invites => "Inviting people by email",
+            Self::Invites => "Inviting people by email or link",
             Self::Clients => "OIDC clients",
+            Self::Scopes => "Registered scopes",
+            Self::Audit => "Reading the audit log",
         }
     }
 }
@@ -101,6 +111,13 @@ impl Grants {
     /// The capabilities held, as listed, for display.
     pub fn listed(&self) -> impl Iterator<Item = &str> {
         self.held.iter().map(String::as_str)
+    }
+
+    /// Whether the operator holds any control-plane capability, which is
+    /// what a batch needs; each of its operations still needs its own.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.bootstrap || !self.held.is_empty()
     }
 
     #[must_use]

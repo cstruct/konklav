@@ -20,6 +20,8 @@ pub struct Settings {
     pub interval: Duration,
     /// The most rows one delete removes.
     pub batch: i64,
+    /// How long an audit record is kept.
+    pub audit: chrono::Duration,
 }
 
 /// What one sweep removed, by kind of row.
@@ -36,10 +38,11 @@ pub struct Swept {
     pub history: usize,
     pub events: usize,
     pub batch_results: usize,
+    pub audit_records: usize,
 }
 
 impl Swept {
-    fn kinds(self) -> [(&'static str, usize); 11] {
+    fn kinds(self) -> [(&'static str, usize); 12] {
         [
             ("challenge", self.challenges),
             ("login_attempt", self.login_attempts),
@@ -52,6 +55,7 @@ impl Swept {
             ("row_version", self.history),
             ("event", self.events),
             ("batch_result", self.batch_results),
+            ("audit_record", self.audit_records),
         ]
     }
 }
@@ -143,6 +147,10 @@ async fn sweep_locked(
         sessions: drain!(batch, sweep::sessions(conn, sessions_before, batch)),
         history: drain!(batch, sweep::history(conn, now, batch)),
         batch_results: drain!(batch, sweep::batch_results(conn, now, batch)),
+        audit_records: drain!(
+            batch,
+            sweep::audit_records(conn, now - settings.audit, batch)
+        ),
         events: drain!(batch, async {
             Ok::<_, konklav_store::StoreError>(
                 events::prune_before(conn, now - settings.events, batch).await?,

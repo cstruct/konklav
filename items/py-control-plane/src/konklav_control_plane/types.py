@@ -1389,6 +1389,42 @@ Who a role is assigned to.
 """
 
 
+class AuditRecord(TypedDict):
+    """
+    A control-plane change that succeeded: who made it, what it was, and the
+    ids it touched. Never a request or answer body.
+    """
+
+    actor: SubjectId | None
+    batch: str | None
+    """
+    The batch the change was part of, if any.
+    """
+    created: str | None
+    """
+    The id of what the request created, when its answer named one.
+    """
+    id: str
+    operation: str
+    """
+    The method and route, such as `PUT /v1/subjects/{id}`.
+    """
+    path: str
+    """
+    The path called.
+    """
+    recorded_at: str
+    session: SessionId | None
+    status: int
+    """
+    The answer's HTTP status.
+    """
+    targets: dict[str, str]
+    """
+    The ids the path names, by parameter name.
+    """
+
+
 class Batch(TypedDict):
     """
     Control-plane operations to apply in order, all or nothing.
@@ -2093,6 +2129,15 @@ class RegisteredScopeChanges(TypedDict):
     changes: list[RegisteredScopeChange]
 
 
+class RegisteredScopePage(TypedDict):
+    """
+    A page of registered scopes.
+    """
+
+    next: Scope | None
+    scopes: list[RegisteredScope]
+
+
 class RevokeShare(TypedDict):
     by: ShareSide
     """
@@ -2332,11 +2377,6 @@ class SubjectDetail(Subject):
     """
 
 
-class SubjectPage(TypedDict):
-    next: SubjectId | None
-    subjects: list[Subject]
-
-
 class Tenant(TypedDict):
     created_at: str
     facts: dict[str, Any]
@@ -2453,6 +2493,15 @@ class WrittenShare(ShareTerms):
     cursor: NotRequired[Cursor | None]
 
 
+class AuditPage(TypedDict):
+    """
+    A page of audit records.
+    """
+
+    next: str | None
+    records: list[AuditRecord]
+
+
 class CatalogDocument(TypedDict):
     """
     The whole action catalog.
@@ -2517,6 +2566,18 @@ class ImportSessions(TypedDict):
 
 class ImportSubjects(TypedDict):
     subjects: list[ImportedSubject]
+
+
+class ListedSubject(Subject):
+    """
+    A listed subject, with what it signs in as.
+    """
+
+    identifiers: list[str]
+    """
+    The login identifiers of its active passwords, email links, phone
+    codes and secret keys, distinct and sorted. Never a secret.
+    """
 
 
 class MembershipDetail(Membership):
@@ -2653,6 +2714,11 @@ class Share(ShareTerms):
 
 class ShareList(TypedDict):
     shares: list[Share]
+
+
+class SubjectPage(TypedDict):
+    next: SubjectId | None
+    subjects: list[ListedSubject]
 
 
 class ExplainDecision(TypedDict):

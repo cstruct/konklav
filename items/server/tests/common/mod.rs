@@ -85,6 +85,7 @@ pub fn auth_context(signer: Signer) -> AuthContext {
         batches: konklav_server::batch_api::BatchLimits::DEFAULT,
         metadata_limit: konklav_server::metadata::DEFAULT_LIMIT,
         dpop_urls: Vec::new(),
+        audit_events: false,
     }
 }
 

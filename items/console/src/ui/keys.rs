@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 use serde_json::Value;
 
-use super::common::{Gated, Problem, confirm, loaded, timestamp};
+use super::common::{Ask, Gated, Problem, Time, loaded};
 use super::console::use_console;
 use crate::api::endpoints;
 use crate::api::types::SigningKey;
@@ -27,17 +27,17 @@ fn KeyList() -> impl IntoView {
         LocalResource::new(move || console.call::<Vec<SigningKey>>(endpoints::signing_keys()));
     let revoke = move |kid: String, active: bool| {
         let warning = if active {
-            "Revoke the active signing key? Tokens it signed stop verifying, and no tokens can be issued until another key is configured."
+            "Tokens it signed stop verifying, and no tokens can be issued until another key is configured."
         } else {
-            "Revoke this signing key? Tokens it signed stop verifying."
+            "Tokens it signed stop verifying."
         };
-        if confirm(warning) {
+        Ask::new(format!("Revoke signing key {kid}?"), warning, "Revoke key").then(move |_| {
             console.act(
                 endpoints::revoke_signing_key(&kid),
                 error,
                 move |_: Value| keys.refetch(),
             );
-        }
+        });
     };
     view! {
         <p class="muted">
@@ -52,13 +52,13 @@ fn KeyList() -> impl IntoView {
                     {keys.into_iter().map(|key| {
                         let status = key.status();
                         let kid = key.kid.clone();
-                        let at = |value: &Option<String>| value.as_deref().map(timestamp);
+                        let at = |value: &Option<String>| value.clone().map(|at| view! { <Time at/> });
                         view! {
                             <tr class:revoked=status == "revoked">
                                 <td><code>{key.kid.clone()}</code></td>
                                 <td>{key.algorithm.clone()}</td>
                                 <td>{status}</td>
-                                <td>{timestamp(&key.published_at)}</td>
+                                <td><Time at=key.published_at.clone()/></td>
                                 <td>{at(&key.activated_at)}</td>
                                 <td>{at(&key.retired_at)}</td>
                                 <td>{at(&key.revoked_at)}</td>

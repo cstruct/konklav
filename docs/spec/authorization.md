@@ -325,6 +325,13 @@ r[authz.registered.api]
 The relying surface MUST serve a registered scope's tenant, state and
 containing scopes by kind and id, to authorized relying systems.
 
+r[authz.registered.list]
+The control plane MUST list registered scopes, active and removed, in kind
+and then id order and a page at a time, optionally only those of one
+tenant, one kind or one state, so an operator can see what a relying system
+recorded. Listing MUST need the capability recording does
+(`authz.registered.capability`).
+
 r[authz.registered.capability]
 Recording and removing registered scopes MUST require the
 `konklav:scopes:register` capability or `konklav:control:all`.

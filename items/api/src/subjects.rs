@@ -54,7 +54,7 @@ pub struct SubjectQuery {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SubjectPage {
-    pub subjects: Vec<Subject>,
+    pub subjects: Vec<ListedSubject>,
     #[schema(required)]
     pub next: Option<SubjectId>,
 }
@@ -66,6 +66,18 @@ pub struct CreateSubject {
     #[serde(default = "crate::metadata::empty_object")]
     #[schema(value_type = Object)]
     pub metadata: serde_json::Value,
+}
+
+/// A listed subject, with what it signs in as.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ListedSubject {
+    #[serde(flatten)]
+    pub subject: Subject,
+    /// The login identifiers of its active passwords, email links, phone
+    /// codes and secret keys, distinct and sorted. Never a secret.
+    #[serde(default)]
+    #[schema(required)]
+    pub identifiers: Vec<String>,
 }
 
 /// A subject with its credentials and MFA factors.

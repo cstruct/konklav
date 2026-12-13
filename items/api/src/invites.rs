@@ -218,6 +218,10 @@ pub struct InviteQuery {
     /// A JSON object of strings, numbers and booleans: only objects whose
     /// metadata has each of its keys at the top level with an equal value.
     pub metadata: Option<String>,
+    /// Only invites in this state.
+    pub state: Option<InviteState>,
+    /// Only invites to this email address, normalized as when inviting.
+    pub email: Option<String>,
     pub before: Option<uuid::Uuid>,
     pub limit: Option<i64>,
 }

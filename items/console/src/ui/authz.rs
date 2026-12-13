@@ -3,45 +3,133 @@
 
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
-use leptos_router::hooks::use_query_map;
 use serde_json::{Value, json};
 
 use super::common::{
-    Field, Gated, Id, JsonField, Problem, confirm, loaded, parse_json, pretty, timestamp,
+    Ask, Field, Gated, Id, JsonField, Problem, Saved, Time, filled, invalid_input, loaded,
+    mirror_url, parse_json, pretty, query_param, reveal, utc_input, with_query,
 };
 use super::console::use_console;
 use crate::api::endpoints;
 use crate::api::types::{
     ActionExplanation, Assignment, Contribution, DecisionExplanation, Entitlements, Explanation,
-    Role, Template,
+    RegisteredScopePage, Role, Template,
 };
 use crate::grants::Capability;
 
 #[component]
 pub fn Authorization() -> impl IntoView {
-    let query = use_query_map();
-    let tenant = RwSignal::new(
-        query
-            .read_untracked()
-            .get("tenant")
-            .unwrap_or_else(|| "root".to_owned()),
-    );
+    let chosen = Some(query_param("tenant"))
+        .filter(|tenant| !tenant.is_empty())
+        .unwrap_or_else(|| "root".to_owned());
+    let tenant = RwSignal::new(chosen.clone());
+    // The tenant whose roles are shown, kept in the URL.
+    let shown = RwSignal::new(chosen);
+    mirror_url(move || {
+        let shown = shown.get();
+        with_query(
+            "/authz",
+            &[("tenant", if shown == "root" { "" } else { &shown })],
+        )
+    });
     let subject = RwSignal::new(String::new());
+    let explained = RwSignal::new(None::<String>);
     view! {
         <h1>"Authorization"</h1>
         <Gated capability=Capability::Authz>
             <h2>"Roles"</h2>
-            <Roles tenant/>
+            <Roles tenant shown/>
             <h2>"Templates"</h2>
             <Templates/>
             <h2>"Catalog"</h2>
             <Catalog/>
             <h2>"Explain a subject's entitlements"</h2>
-            <Field label="Subject" value=subject placeholder="subject id"/>
-            {move || (!subject.get().trim().is_empty()).then(|| view! {
-                <Explain subject=Signal::derive(move || subject.get().trim().to_owned())/>
+            <form class="filters" on:submit=move |event: SubmitEvent| {
+                event.prevent_default();
+                explained.set(Some(subject.get_untracked().trim().to_owned()));
+            }>
+                <Field label="Subject" value=subject placeholder="subject id" required=true/>
+                <button type="submit" disabled=move || !filled(&[subject])>"Explain"</button>
+            </form>
+            {move || explained.get().map(|subject| view! {
+                <Explain subject=Signal::stored(subject)/>
             })}
         </Gated>
+        <h2>"Registered scopes"</h2>
+        <Gated capability=Capability::Scopes>
+            <RegisteredScopes/>
+        </Gated>
+    }
+}
+
+/// Lists, records and removes registered scopes.
+#[component]
+fn RegisteredScopes() -> impl IntoView {
+    let console = use_console();
+    // Bumped after a change, to list the scopes again.
+    let fresh = RwSignal::new(0_u32);
+    let kind = RwSignal::new(String::new());
+    let id = RwSignal::new(String::new());
+    let tenant = RwSignal::new(String::new());
+    let containers = RwSignal::new("[]".to_owned());
+    let error = RwSignal::new(None);
+    let saved = RwSignal::new(false);
+    let record = move |event: SubmitEvent| {
+        event.prevent_default();
+        let Ok(containers @ Value::Array(_)) =
+            serde_json::from_str::<Value>(&containers.get_untracked())
+        else {
+            return error.set(Some(invalid_input(
+                r#"Containers must be a JSON array, such as [{"kind": "folder", "id": "f1"}]"#,
+            )));
+        };
+        let request = endpoints::record_registered_scope(
+            &kind.get_untracked(),
+            &id.get_untracked(),
+            &tenant.get_untracked(),
+            &containers,
+        );
+        console.save(request, error, saved, move |_: Value| {
+            fresh.update(|n| *n += 1);
+        });
+    };
+    let remove = move |_| {
+        let (kind, id) = (kind.get_untracked(), id.get_untracked());
+        Ask::new(
+            format!("Remove registered scope {}/{}?", kind.trim(), id.trim()),
+            "Assignments and shares at it stop granting anything. It can be recorded again later, but only in the same tenant.",
+            "Remove scope",
+        )
+        .then(move |_| {
+            console.save(endpoints::remove_registered_scope(&kind, &id), error, saved, move |_: Value| {
+                fresh.update(|n| *n += 1);
+            });
+        });
+    };
+    view! {
+        <p class="muted">
+            "A registered scope is a relying system's object, such as a project, recorded with the tenant that owns it, "
+            "so roles assigned at it and shares of it can be checked."
+        </p>
+        <ScopeList fresh edit=move |(k, i, t)| {
+            kind.set(k);
+            id.set(i);
+            tenant.set(t);
+        }/>
+        <form class="card" on:submit=record>
+            <div class="row">
+                <Field label="Kind" value=kind placeholder="project" required=true/>
+                <Field label="Id" value=id placeholder="p-17" required=true/>
+                <Field label="Owner tenant" value=tenant placeholder="a UUID or key" required=true/>
+            </div>
+            <JsonField label="Containing scopes" value=containers rows=2/>
+            <Problem error/>
+            <div class="row">
+                <button type="submit" disabled=move || !filled(&[kind, id, tenant])>"Record"</button>
+                <button type="button" class="danger" disabled=move || !filled(&[kind, id]) on:click=remove>"Remove…"</button>
+                <Saved saved/>
+            </div>
+        </form>
     }
 }
 
@@ -57,15 +145,16 @@ fn Catalog() -> impl IntoView {
             event.prevent_default();
             saved.set(false);
             match parse_json(&text.get_untracked(), "catalog") {
-                Ok(document)
-                    if confirm("Replace the whole catalog? Removed names stop being granted.") =>
-                {
-                    console.act(endpoints::put_catalog(document), error, move |_: Value| {
-                        saved.set(true);
+                Ok(document) => Ask::new(
+                    "Replace the whole catalog?",
+                    "The document replaces the catalog as one. Names it no longer declares stop being granted.",
+                    "Replace catalog",
+                )
+                .then(move |_| {
+                    console.save(endpoints::put_catalog(document), error, saved, move |_: Value| {
                         catalog.refetch();
                     });
-                }
-                Ok(_) => {}
+                }),
                 Err(failure) => error.set(Some(failure)),
             }
         };
@@ -77,11 +166,97 @@ fn Catalog() -> impl IntoView {
                 </p>
                 <JsonField label="Catalog document" value=text rows=16/>
                 <Problem error/>
-                {move || saved.get().then(|| view! { <p class="notice">"Saved."</p> })}
-                <button type="submit">"Save catalog"</button>
+                <div class="row">
+                    <button type="submit">"Save catalog…"</button>
+                    <Saved saved/>
+                </div>
             </form>
         }
     })
+}
+
+/// Registered scopes by tenant, kind and state, a page at a time.
+#[component]
+fn ScopeList(
+    fresh: RwSignal<u32>,
+    edit: impl Fn((String, String, String)) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let console = use_console();
+    let tenant = RwSignal::new(String::new());
+    let kind = RwSignal::new(String::new());
+    let state = RwSignal::new("active".to_owned());
+    let filter = RwSignal::new((String::new(), String::new(), "active".to_owned()));
+    // The pages before this one, by where each starts, so "Back" can
+    // return; the last is this page's start.
+    let starts = RwSignal::new(Vec::<Option<(String, String)>>::new());
+    let page = LocalResource::new(move || {
+        fresh.track();
+        let (tenant, kind, state) = filter.get();
+        let after = starts.with(|starts| starts.last().cloned().flatten());
+        console.call::<RegisteredScopePage>(endpoints::registered_scopes(
+            &tenant,
+            &kind,
+            &state,
+            after.as_ref().map(|(k, i)| (k.as_str(), i.as_str())),
+        ))
+    });
+    let search = move |event: SubmitEvent| {
+        event.prevent_default();
+        starts.set(Vec::new());
+        filter.set((
+            tenant.get_untracked(),
+            kind.get_untracked(),
+            state.get_untracked(),
+        ));
+    };
+    view! {
+        <form class="filters" on:submit=search>
+            <Field label="Owner tenant" value=tenant placeholder="any; a UUID or key"/>
+            <Field label="Kind" value=kind placeholder="any"/>
+            <label class="field">
+                <span>"State"</span>
+                <select prop:value=move || state.get() on:change=move |ev| state.set(event_target_value(&ev))>
+                    <option value="active">"active"</option>
+                    <option value="removed">"removed"</option>
+                    <option value="">"any"</option>
+                </select>
+            </label>
+            <button type="submit">"List"</button>
+        </form>
+        {loaded(page, move |page: RegisteredScopePage| {
+            let next = page.next.clone();
+            if page.scopes.is_empty() {
+                return view! { <p class="muted">"No registered scopes match."</p> }.into_any();
+            }
+            view! {
+                <table>
+                    <thead><tr><th>"Scope"</th><th>"Owner tenant"</th><th>"Containing scopes"</th><th>"State"</th><th></th></tr></thead>
+                    <tbody>
+                        {page.scopes.into_iter().map(|scope| {
+                            let picked = (scope.kind.clone(), scope.id.clone(), scope.tenant.clone());
+                            let containers = scope.containers.iter().map(|c| format!("{}/{}", c.kind, c.id)).collect::<Vec<_>>().join(", ");
+                            view! {
+                                <tr class:revoked=scope.state == "removed">
+                                    <td><code>{format!("{}/{}", scope.kind, scope.id)}</code></td>
+                                    <td><Id id=scope.tenant.clone() href=format!("/tenants/{}", scope.tenant)/></td>
+                                    <td>{containers}</td>
+                                    <td>{scope.state.clone()}</td>
+                                    <td><button class="small secondary" on:click=move |_| edit(picked.clone())>"Edit"</button></td>
+                                </tr>
+                            }
+                        }).collect_view()}
+                    </tbody>
+                </table>
+                {next.map(|next| view! {
+                    <button class="secondary" on:click=move |_| starts.update(|s| s.push(Some((next.kind.clone(), next.id.clone()))))>"Next"</button>
+                })}
+            }
+            .into_any()
+        })}
+        {move || (!starts.with(Vec::is_empty)).then(|| view! {
+            <button class="link" on:click=move |_| starts.update(|s| { s.pop(); })>"Back"</button>
+        })}
+    }
 }
 
 const TEMPLATE_EXAMPLE: &str = r#"{
@@ -96,14 +271,17 @@ fn Templates() -> impl IntoView {
     let error = RwSignal::new(None);
     let key = RwSignal::new(String::new());
     let body = RwSignal::new(TEMPLATE_EXAMPLE.to_owned());
+    let saved = RwSignal::new(false);
+    let form = NodeRef::<leptos::html::Form>::new();
     let templates =
         LocalResource::new(move || console.call::<Vec<Template>>(endpoints::templates()));
     let save = move |event: SubmitEvent| {
         event.prevent_default();
         match parse_json(&body.get_untracked(), "template") {
-            Ok(value) => console.act(
+            Ok(value) => console.save(
                 endpoints::put_template(key.get_untracked().trim(), value),
                 error,
+                saved,
                 move |_: Value| templates.refetch(),
             ),
             Err(failure) => error.set(Some(failure)),
@@ -130,10 +308,12 @@ fn Templates() -> impl IntoView {
                                     <td><code>{template.key.clone()}</code></td>
                                     <td>{template.description.clone()}</td>
                                     <td>{policy_summary(&template.policies)}</td>
-                                    <td>{timestamp(&template.updated_at)}</td>
+                                    <td><Time at=template.updated_at.clone()/></td>
                                     <td><button class="small secondary" on:click=move |_| {
                                         key.set(edit_key.clone());
                                         body.set(edit_body.clone());
+                                        saved.set(false);
+                                        reveal(form);
                                     }>"Edit"</button></td>
                                 </tr>
                             }
@@ -143,12 +323,15 @@ fn Templates() -> impl IntoView {
             }
             .into_any()
         })}
-        <form class="card" on:submit=save>
-            <p class="muted">"Saving a key that exists replaces that template."</p>
-            <Field label="Key" value=key placeholder="reader"/>
+        <form class="card" node_ref=form on:submit=save>
+            <p class="muted">"Saving a key that exists replaces that template. Its metadata is part of the document."</p>
+            <Field label="Key" value=key placeholder="reader" required=true/>
             <JsonField label="Template" value=body rows=8/>
             <Problem error/>
-            <button type="submit">"Save template"</button>
+            <div class="row">
+                <button type="submit" disabled=move || !filled(&[key])>"Save template"</button>
+                <Saved saved/>
+            </div>
         </form>
     }
 }
@@ -181,10 +364,11 @@ fn policy_summary(policies: &Value) -> String {
 }
 
 #[component]
-fn Roles(tenant: RwSignal<String>) -> impl IntoView {
+fn Roles(tenant: RwSignal<String>, shown: RwSignal<String>) -> impl IntoView {
     let console = use_console();
     let error = RwSignal::new(None);
-    let shown = RwSignal::new(tenant.get_untracked());
+    let saved = RwSignal::new(false);
+    let form = NodeRef::<leptos::html::Form>::new();
     let key = RwSignal::new(String::new());
     let body = RwSignal::new(ROLE_EXAMPLE.to_owned());
     let roles =
@@ -196,27 +380,33 @@ fn Roles(tenant: RwSignal<String>) -> impl IntoView {
     let save = move |event: SubmitEvent| {
         event.prevent_default();
         match parse_json(&body.get_untracked(), "role") {
-            Ok(value) => console.act(
+            Ok(value) => console.save(
                 endpoints::put_role(&shown.get_untracked(), key.get_untracked().trim(), value),
                 error,
+                saved,
                 move |_: Value| roles.refetch(),
             ),
             Err(failure) => error.set(Some(failure)),
         }
     };
     let delete = move |role: String| {
-        if confirm(&format!("Delete role {role}? Its assignments go with it.")) {
+        Ask::new(
+            format!("Delete role {role}?"),
+            "Its assignments go with it, and whatever they granted stops at once.",
+            "Delete role",
+        )
+        .then(move |_| {
             console.act(
                 endpoints::delete_role(&shown.get_untracked(), &role),
                 error,
                 move |_: Value| roles.refetch(),
             );
-        }
+        });
     };
     view! {
         <form class="filters" on:submit=show>
-            <Field label="Tenant" value=tenant placeholder="UUID or root"/>
-            <button type="submit">"Show roles"</button>
+            <Field label="Tenant" value=tenant placeholder="UUID, key or root" required=true/>
+            <button type="submit" disabled=move || !filled(&[tenant])>"Show roles"</button>
         </form>
         {move || (shown.get() == "root").then(|| view! {
             <p class="muted">"Roles of the root tenant are global roles; they're assigned to subjects directly, and only they can grant " <code>"konklav:"</code> " capabilities. Roles whose keys start with " <code>"konklav."</code> " are built in: Konklav defines them, and they can be assigned but not changed."</p>
@@ -244,7 +434,7 @@ fn Roles(tenant: RwSignal<String>) -> impl IntoView {
                                     <td>{role.template.clone()}</td>
                                     <td>{role.priority}</td>
                                     <td>{policy_summary(&role.policies)}</td>
-                                    <td>{timestamp(&role.updated_at)}</td>
+                                    <td><Time at=role.updated_at.clone()/></td>
                                     <td class="actions">
                                         {if role.builtin {
                                             view! { <span class="muted">"built in"</span> }.into_any()
@@ -253,8 +443,10 @@ fn Roles(tenant: RwSignal<String>) -> impl IntoView {
                                                 <button class="small secondary" on:click=move |_| {
                                                     key.set(edit_key.clone());
                                                     body.set(edit_body.clone());
+                                                    saved.set(false);
+                                                    reveal(form);
                                                 }>"Edit"</button>
-                                                <button class="small danger" on:click=move |_| delete(delete_key.clone())>"Delete"</button>
+                                                <button class="small danger" on:click=move |_| delete(delete_key.clone())>"Delete…"</button>
                                             }
                                             .into_any()
                                         }}
@@ -267,12 +459,15 @@ fn Roles(tenant: RwSignal<String>) -> impl IntoView {
             }
             .into_any()
         })}
-        <form class="card" on:submit=save>
-            <p class="muted">"In tenant " <code>{shown}</code> ". Saving a key that exists replaces that role; its own policies override its template's, action by action."</p>
-            <Field label="Key" value=key placeholder="editor"/>
+        <form class="card" node_ref=form on:submit=save>
+            <p class="muted">"In tenant " <code>{shown}</code> ". Saving a key that exists replaces that role; its own policies override its template's, action by action. Its metadata is part of the document."</p>
+            <Field label="Key" value=key placeholder="editor" required=true/>
             <JsonField label="Role" value=body rows=8/>
             <Problem error/>
-            <button type="submit">"Save role"</button>
+            <div class="row">
+                <button type="submit" disabled=move || !filled(&[key])>"Save role"</button>
+                <Saved saved/>
+            </div>
         </form>
     }
 }
@@ -320,13 +515,16 @@ pub fn GlobalAssignments(subject: Signal<String>) -> impl IntoView {
         );
     };
     let unassign = move |id: String| {
-        if confirm(
-            "Remove this global role assignment? One managed by an identity provider comes back at the subject's next login through it.",
-        ) {
+        Ask::new(
+            "Remove this global assignment?",
+            "What the role granted stops at once. One managed by an identity provider comes back at the subject's next login through it.",
+            "Remove assignment",
+        )
+        .then(move |_| {
             console.act(endpoints::unassign(&id), error, move |_: Value| {
                 data.refetch();
             });
-        }
+        });
     };
     view! {
         <Problem error/>
@@ -342,7 +540,7 @@ pub fn GlobalAssignments(subject: Signal<String>) -> impl IntoView {
                             {options}
                         </select>
                     </label>
-                    <button type="submit">"Assign"</button>
+                    <button type="submit" disabled=move || !filled(&[role])>"Assign"</button>
                 </form>
             }
         })}
@@ -378,9 +576,14 @@ pub fn MembershipAssignments(
         console.act(request, error, move |_: Value| reload());
     };
     let unassign = move |id: String| {
-        if confirm("Remove this role assignment?") {
+        Ask::new(
+            "Remove this role assignment?",
+            "What the role granted through this membership stops at once.",
+            "Remove assignment",
+        )
+        .then(move |_| {
             console.act(endpoints::unassign(&id), error, move |_: Value| reload());
-        }
+        });
     };
     view! {
         <Problem error/>
@@ -398,7 +601,7 @@ pub fn MembershipAssignments(
                     </label>
                     <Field label="Scope kind" value=scope_kind placeholder="tenant-wide if blank"/>
                     <Field label="Scope id" value=scope_id/>
-                    <button type="submit">"Assign"</button>
+                    <button type="submit" disabled=move || !filled(&[role])>"Assign"</button>
                 </form>
             }
         })}
@@ -425,8 +628,8 @@ fn AssignmentTable(
                             <td><code>{role_key(&roles, &assignment.role_id)}</code></td>
                             <td>{scope_label(&assignment)}</td>
                             <td>{assignment.managed_by.clone()}</td>
-                            <td>{timestamp(&assignment.created_at)}</td>
-                            <td><button class="small danger" on:click=move |_| unassign(id.clone())>"Remove"</button></td>
+                            <td><Time at=assignment.created_at.clone()/></td>
+                            <td><button class="small danger" on:click=move |_| unassign(id.clone())>"Remove…"</button></td>
                         </tr>
                     }
                 }).collect_view()}
@@ -474,10 +677,11 @@ pub fn Explain(subject: Signal<String>) -> impl IntoView {
             <Field label="Tenant" value=tenant placeholder="global only if blank"/>
             <button type="submit">"Show entitlements"</button>
         </form>
+        <h3>"Entitlement set"</h3>
         {loaded(entitlements, |entitlements: Entitlements| view! { <EntitlementView entitlements/> })}
         <form class="filters" on:submit=explain>
-            <Field label="Action" value=action placeholder="project:read"/>
-            <button type="submit">"Explain"</button>
+            <Field label="Action" value=action placeholder="project:read" required=true/>
+            <button type="submit" disabled=move || !filled(&[action])>"Explain action"</button>
         </form>
         {loaded(explanation, |explanation: Option<Explanation>| explanation.map(|explanation| view! { <ExplanationView explanation/> }))}
         <h3>"Explain a decision"</h3>
@@ -535,7 +739,7 @@ fn ExplainDecision(subject: Signal<String>, tenant: Signal<String>) -> impl Into
         asked.set(Some((
             tenant.get_untracked(),
             session.get_untracked(),
-            at.get_untracked(),
+            utc_input(&at.get_untracked()),
             decision_requirements(
                 &kind.get_untracked(),
                 &id.get_untracked(),
@@ -546,13 +750,13 @@ fn ExplainDecision(subject: Signal<String>, tenant: Signal<String>) -> impl Into
     };
     view! {
         <form class="filters" on:submit=explain>
-            <Field label="Actions" value=actions placeholder="document:read, document:write"/>
+            <Field label="Actions" value=actions placeholder="document:read, document:write" required=true/>
             <Field label="Scope kind" value=kind placeholder="project"/>
             <Field label="Scope id" value=id placeholder="tenant-wide if blank"/>
             <Field label="Owner tenant" value=owner placeholder="this tenant if blank"/>
             <Field label="Session" value=session placeholder="no authentication checks if blank"/>
-            <Field label="As of" value=at placeholder="now if blank, or 2026-11-01T12:00:00Z"/>
-            <button type="submit">"Explain decision"</button>
+            <Field label="As of (UTC; now if blank)" value=at kind="datetime-local"/>
+            <button type="submit" disabled=move || !filled(&[actions])>"Explain decision"</button>
         </form>
         {loaded(explanation, |explanation: Option<DecisionExplanation>| explanation.map(|explanation| view! { <DecisionView explanation/> }))}
     }

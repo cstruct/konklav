@@ -104,10 +104,11 @@ pub fn own_capabilities() -> Request {
 // --- Subjects and credentials ------------------------------------------------
 
 #[must_use]
-pub fn subjects(kind: &str, identifier: &str, before: Option<&str>) -> Request {
+pub fn subjects(kind: &str, identifier: &str, metadata: &str, before: Option<&str>) -> Request {
     Request::control(Method::Get, "/subjects")
         .query("kind", Some(kind))
         .query("identifier", Some(identifier))
+        .query("metadata", Some(metadata))
         .query("before", before)
 }
 
@@ -187,6 +188,70 @@ pub fn rotate_slot(id: &str, slot: &str) -> Request {
     )
 }
 
+/// Sets how many MFA factors a password credential requires, and whether
+/// its subject has yet to set them up.
+#[must_use]
+pub fn set_mfa_requirement(id: &str, factors: i16, setup_pending: bool) -> Request {
+    Request::control(
+        Method::Put,
+        format!("/credentials/{}/mfa-requirement", encode(id)),
+    )
+    .json(json!({"mfa_factors_required": factors, "mfa_setup_pending": setup_pending}))
+}
+
+/// Sets when a secret-key slot stops working, or clears it with `None`.
+#[must_use]
+pub fn set_slot_expiry(id: &str, slot: &str, expires_at: Option<&str>) -> Request {
+    Request::control(
+        Method::Put,
+        format!("/credentials/{}/slots/{}/expiry", encode(id), encode(slot)),
+    )
+    .json(json!({"expires_at": expires_at}))
+}
+
+#[must_use]
+pub fn set_session_flags(id: &str, flags: &[String]) -> Request {
+    Request::control(
+        Method::Put,
+        format!("/credentials/{}/session-flags", encode(id)),
+    )
+    .json(json!({"session_flags": flags}))
+}
+
+// --- Metadata ----------------------------------------------------------------
+
+/// What carries metadata, by its control-plane path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Owner {
+    Subject(String),
+    Credential(String),
+    Tenant(String),
+    Membership(String),
+    Invite(String),
+    Share(String),
+    OidcClient(String),
+}
+
+impl Owner {
+    fn path(&self) -> String {
+        match self {
+            Self::Subject(id) => format!("/subjects/{}", encode(id)),
+            Self::Credential(id) => format!("/credentials/{}", encode(id)),
+            Self::Tenant(id) => format!("/tenants/{}", encode(id)),
+            Self::Membership(id) => format!("/memberships/{}", encode(id)),
+            Self::Invite(id) => format!("/invites/{}", encode(id)),
+            Self::Share(id) => format!("/shares/{}", encode(id)),
+            Self::OidcClient(id) => format!("/oidc/clients/{}", encode(id)),
+        }
+    }
+}
+
+/// Merge-patches `owner`'s metadata, only if it is still at `etag`.
+#[must_use]
+pub fn patch_metadata(owner: &Owner, patch: Value, etag: &str) -> Request {
+    Request::control(Method::Patch, format!("{}/metadata", owner.path())).merge_patch(patch, etag)
+}
+
 // --- Sessions ----------------------------------------------------------------
 
 /// Filters for listing or revoking sessions. Blank fields don't filter.
@@ -247,6 +312,11 @@ pub fn sessions(filter: &SessionFilter, active: bool, before: Option<&str>) -> R
 }
 
 #[must_use]
+pub fn session(id: &str) -> Request {
+    Request::control(Method::Get, format!("/sessions/{}", encode(id)))
+}
+
+#[must_use]
 pub fn revoke_sessions(filter: &SessionFilter, reason: &str) -> Request {
     let mut body = serde_json::Map::new();
     for (key, value) in filter.fields() {
@@ -263,10 +333,119 @@ pub fn revoke_sessions(filter: &SessionFilter, reason: &str) -> Request {
 // --- Tenants and memberships -------------------------------------------------
 
 #[must_use]
-pub fn tenants(parent: &str, before: Option<&str>) -> Request {
+pub fn tenants(parent: &str, metadata: &str, before: Option<&str>) -> Request {
     Request::control(Method::Get, "/tenants")
         .query("parent", Some(parent))
+        .query("metadata", Some(metadata))
         .query("before", before)
+}
+
+/// A tenant's shares, on one side or both.
+#[must_use]
+pub fn tenant_shares(tenant: &str, side: &str) -> Request {
+    Request::control(Method::Get, format!("/tenants/{}/shares", encode(tenant)))
+        .query("side", Some(side))
+}
+
+#[must_use]
+pub fn share(id: &str) -> Request {
+    Request::control(Method::Get, format!("/shares/{}", encode(id)))
+}
+
+/// Offers a share, or changes its terms; `terms` is the body as given.
+#[must_use]
+pub fn offer_share(id: &str, terms: Value) -> Request {
+    Request::control(Method::Put, format!("/shares/{}", encode(id))).json(terms)
+}
+
+#[must_use]
+pub fn accept_share(id: &str) -> Request {
+    Request::control(Method::Post, format!("/shares/{}/accept", encode(id)))
+}
+
+/// Revokes a share as its `owner` or `recipient`.
+#[must_use]
+pub fn revoke_share(id: &str, by: &str) -> Request {
+    Request::control(Method::Post, format!("/shares/{}/revoke", encode(id))).json(json!({"by": by}))
+}
+
+// --- Registered scopes -------------------------------------------------------
+
+/// Records a scope in `tenant`, with the scopes containing it.
+#[must_use]
+pub fn record_registered_scope(kind: &str, id: &str, tenant: &str, containers: &Value) -> Request {
+    Request::control(
+        Method::Put,
+        format!(
+            "/registered-scopes/{}/{}",
+            encode(kind.trim()),
+            encode(id.trim())
+        ),
+    )
+    .json(json!({"tenant": tenant.trim(), "containers": containers}))
+}
+
+/// Registered scopes in kind and id order, after `after` (`(kind, id)`),
+/// optionally of one tenant, kind or state.
+#[must_use]
+pub fn registered_scopes(
+    tenant: &str,
+    kind: &str,
+    state: &str,
+    after: Option<(&str, &str)>,
+) -> Request {
+    Request::control(Method::Get, "/registered-scopes")
+        .query("tenant", Some(tenant))
+        .query("kind", Some(kind))
+        .query("state", Some(state))
+        .query("after_kind", after.map(|(kind, _)| kind))
+        .query("after_id", after.map(|(_, id)| id))
+}
+
+#[must_use]
+pub fn remove_registered_scope(kind: &str, id: &str) -> Request {
+    Request::control(
+        Method::Delete,
+        format!(
+            "/registered-scopes/{}/{}",
+            encode(kind.trim()),
+            encode(id.trim())
+        ),
+    )
+}
+
+// --- Audit -------------------------------------------------------------------
+
+/// Which audit records to list; blank fields don't filter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuditFilter {
+    pub actor: String,
+    pub target: String,
+    pub operation: String,
+    /// RFC 3339.
+    pub since: String,
+    /// RFC 3339.
+    pub until: String,
+}
+
+/// Audit records, newest first, matching `filter`.
+#[must_use]
+pub fn audit(filter: &AuditFilter, before: Option<&str>) -> Request {
+    Request::control(Method::Get, "/audit")
+        .query("actor", Some(&filter.actor))
+        .query("target", Some(&filter.target))
+        .query("operation", Some(&filter.operation))
+        .query("since", Some(&filter.since))
+        .query("until", Some(&filter.until))
+        .query("before", before)
+}
+
+// --- Batch -------------------------------------------------------------------
+
+/// Applies a batch document (`{"operations": [...]}`) as given.
+#[must_use]
+pub fn batch(document: Value) -> Request {
+    Request::control(Method::Post, "/batch").json(document)
 }
 
 #[must_use]
@@ -314,12 +493,13 @@ pub fn set_tenant_state(id: &str, state: &str) -> Request {
 }
 
 #[must_use]
-pub fn memberships(tenant: &str, active: bool) -> Request {
+pub fn memberships(tenant: &str, active: bool, metadata: &str) -> Request {
     Request::control(
         Method::Get,
         format!("/tenants/{}/memberships", encode(tenant)),
     )
     .query("active", active.then_some(true))
+    .query("metadata", Some(metadata))
 }
 
 #[must_use]
@@ -493,6 +673,36 @@ pub fn create_invite(email: &str, tenant: &str, roles: &[String], hours: i64) ->
     Request::control(Method::Post, "/invites").json(body)
 }
 
+/// Which invites to list; blank fields don't filter.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InviteFilter {
+    pub tenant: String,
+    pub state: String,
+    pub email: String,
+    pub metadata: String,
+}
+
+/// Invites, newest first, matching `filter`.
+#[must_use]
+pub fn invites(filter: &InviteFilter, before: Option<&str>) -> Request {
+    Request::control(Method::Get, "/invites")
+        .query("tenant", Some(&filter.tenant))
+        .query("state", Some(&filter.state))
+        .query("email", Some(&filter.email))
+        .query("metadata", Some(&filter.metadata))
+        .query("before", before)
+}
+
+#[must_use]
+pub fn invite(id: &str) -> Request {
+    Request::control(Method::Get, format!("/invites/{}", encode(id)))
+}
+
+#[must_use]
+pub fn revoke_invite(id: &str) -> Request {
+    Request::control(Method::Post, format!("/invites/{}/revoke", encode(id)))
+}
+
 // --- Access requests ---------------------------------------------------------
 
 /// Access requests, newest first, optionally for one tenant or in one state.
@@ -502,6 +712,11 @@ pub fn access_requests(tenant: &str, state: &str, before: Option<&str>) -> Reque
         .query("tenant", Some(tenant))
         .query("state", Some(state))
         .query("before", before)
+}
+
+#[must_use]
+pub fn access_request(id: &str) -> Request {
+    Request::control(Method::Get, format!("/access-requests/{}", encode(id)))
 }
 
 /// Approves a request, making its subject a member with `roles`.
@@ -527,6 +742,11 @@ pub fn deny_access_request(id: &str) -> Request {
 #[must_use]
 pub fn oidc_clients() -> Request {
     Request::control(Method::Get, "/oidc/clients")
+}
+
+#[must_use]
+pub fn oidc_client(id: &str) -> Request {
+    Request::control(Method::Get, format!("/oidc/clients/{}", encode(id)))
 }
 
 #[must_use]
@@ -579,7 +799,7 @@ pub fn list(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::Surface;
+    use crate::api::{Method, Surface};
 
     #[test]
     fn logins_ask_for_a_browser_session_without_a_token() {
@@ -692,6 +912,91 @@ mod tests {
         assert_eq!(
             set_tenant_key("t1", "acme").url(),
             "/control/v1/tenants/t1/key"
+        );
+    }
+
+    #[test]
+    fn metadata_is_merge_patched_against_its_etag() {
+        let request = patch_metadata(&Owner::Credential("c 1".into()), json!({"a": null}), "e1");
+        assert_eq!(request.method, Method::Patch);
+        assert_eq!(request.url(), "/control/v1/credentials/c%201/metadata");
+        assert!(request.merge_patch);
+        assert_eq!(request.if_match.as_deref(), Some("e1"));
+        let unconditional = patch_metadata(&Owner::OidcClient("app".into()), json!({}), "");
+        assert_eq!(unconditional.url(), "/control/v1/oidc/clients/app/metadata");
+        assert_eq!(unconditional.if_match, None);
+    }
+
+    #[test]
+    fn credential_settings_have_their_own_endpoints() {
+        assert_eq!(
+            set_mfa_requirement("c1", 1, true).body.unwrap(),
+            json!({"mfa_factors_required": 1, "mfa_setup_pending": true})
+        );
+        let clear = set_slot_expiry("c1", "a", None);
+        assert_eq!(clear.url(), "/control/v1/credentials/c1/slots/a/expiry");
+        assert_eq!(clear.body.unwrap(), json!({"expires_at": null}));
+        assert_eq!(
+            set_session_flags("c1", &list("ops")).body.unwrap(),
+            json!({"session_flags": ["ops"]})
+        );
+    }
+
+    #[test]
+    fn invites_are_listed_by_tenant_and_metadata() {
+        let filter = InviteFilter {
+            tenant: "acme".into(),
+            state: "pending".into(),
+            metadata: r#"{"team":"x"}"#.into(),
+            ..InviteFilter::default()
+        };
+        assert_eq!(
+            invites(&filter, Some("i1")).url(),
+            "/control/v1/invites?tenant=acme&state=pending&metadata=%7B%22team%22%3A%22x%22%7D&before=i1"
+        );
+        assert_eq!(revoke_invite("i1").url(), "/control/v1/invites/i1/revoke");
+    }
+
+    #[test]
+    fn registered_scopes_are_named_by_kind_and_id() {
+        let record = record_registered_scope(" project ", "p/1", "t1", &json!([]));
+        assert_eq!(record.url(), "/control/v1/registered-scopes/project/p%2F1");
+        assert_eq!(
+            record.body.unwrap(),
+            json!({"tenant": "t1", "containers": []})
+        );
+        assert_eq!(
+            remove_registered_scope("project", "p1").method,
+            Method::Delete
+        );
+        assert_eq!(
+            registered_scopes("t1", "", "removed", Some(("doc", "a b"))).url(),
+            "/control/v1/registered-scopes?tenant=t1&state=removed&after_kind=doc&after_id=a%20b"
+        );
+    }
+
+    #[test]
+    fn shares_are_revoked_by_one_side() {
+        assert_eq!(
+            tenant_shares("t1", "").url(),
+            "/control/v1/tenants/t1/shares"
+        );
+        assert_eq!(
+            revoke_share("s1", "owner").body.unwrap(),
+            json!({"by": "owner"})
+        );
+    }
+
+    #[test]
+    fn the_audit_log_is_filtered_by_what_is_given() {
+        let filter = AuditFilter {
+            target: "t1".into(),
+            operation: "PUT /v1/tenants/{id}".into(),
+            ..AuditFilter::default()
+        };
+        assert_eq!(
+            audit(&filter, Some("a1")).url(),
+            "/control/v1/audit?target=t1&operation=PUT%20%2Fv1%2Ftenants%2F%7Bid%7D&before=a1"
         );
     }
 

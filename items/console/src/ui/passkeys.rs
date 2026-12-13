@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::Value;
 
-use super::common::{Field, Problem, confirm, invalid_input, loaded, timestamp};
+use super::common::{Ask, Field, Problem, invalid_input, loaded, timestamp};
 use super::console::{Console, use_console};
 use crate::api::types::{Ceremony, Passkey, TokenResponse};
 use crate::api::{ApiError, endpoints};
@@ -90,18 +90,22 @@ fn PasskeyList() -> impl IntoView {
         });
     };
     let remove = move |id: String| {
-        if !confirm("Remove this passkey? Sessions started with it end.") {
-            return;
-        }
-        error.set(None);
-        spawn_local(async move {
-            match console.call::<Value>(endpoints::remove_passkey(&id)).await {
-                Ok(_) => passkeys.refetch(),
-                Err(failure) => {
-                    step_up.set(needs_step_up(&failure));
-                    error.set(Some(failure));
+        Ask::new(
+            "Remove this passkey?",
+            "It stops signing you in, and sessions started with it end.",
+            "Remove passkey",
+        )
+        .then(move |_| {
+            error.set(None);
+            spawn_local(async move {
+                match console.call::<Value>(endpoints::remove_passkey(&id)).await {
+                    Ok(_) => passkeys.refetch(),
+                    Err(failure) => {
+                        step_up.set(needs_step_up(&failure));
+                        error.set(Some(failure));
+                    }
                 }
-            }
+            });
         });
     };
 

@@ -4,11 +4,11 @@
 //! errors come back as [`Error::Api`].
 
 use konklav_api::{
-    AssignRole, Batch, BatchResults, CreateInvite, CreateSubject, CreateTenant, CreatedInvite,
-    Credential, Deleted, Explanation, Invite, InvitePage, InviteQuery, MfaRequirement, PutRole,
-    RevokeSessions, RevokedSessions, Role, RoleAssignment, Session as KonklavSession, SessionPage,
-    SessionQuery, SetTenantState, Subject, SubjectDetail, SubjectPage, SubjectQuery, Tenant,
-    TenantPage, TenantQuery, TenantState, Written,
+    AssignRole, AuditPage, AuditQuery, Batch, BatchResults, CreateInvite, CreateSubject,
+    CreateTenant, CreatedInvite, Credential, Deleted, Explanation, Invite, InvitePage, InviteQuery,
+    MfaRequirement, PutRole, RevokeSessions, RevokedSessions, Role, RoleAssignment,
+    Session as KonklavSession, SessionPage, SessionQuery, SetTenantState, Subject, SubjectDetail,
+    SubjectPage, SubjectQuery, Tenant, TenantPage, TenantQuery, TenantState, Written,
 };
 use reqwest::Method;
 use serde::Serialize;
@@ -195,6 +195,13 @@ impl Session {
     /// See [`Session::call`].
     pub async fn invites(&mut self, query: &InviteQuery) -> Result<InvitePage> {
         self.get(&with_query("/v1/invites", query)?).await
+    }
+
+    /// # Errors
+    ///
+    /// See [`Session::call`].
+    pub async fn audit(&mut self, query: &AuditQuery) -> Result<AuditPage> {
+        self.get(&with_query("/v1/audit", query)?).await
     }
 
     /// # Errors

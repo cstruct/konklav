@@ -288,6 +288,105 @@
         "x-konklav-capability": "konklav:authz:manage"
       }
     },
+    "/v1/audit": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Lists audit records.",
+        "description": "Newest first, optionally only one actor's, those naming an id, those of\none operation, or those written in a time range.",
+        "operationId": "list_audit_records",
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "description": "Only changes by this operator's subject.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SubjectId"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "Only records naming this id, in their path or as what was created.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "description": "Only this operation, such as `PUT /v1/subjects/{id}`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Only records written at or after this time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Only records written before this time.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-konklav-capability": "konklav:audit:read"
+      }
+    },
     "/v1/batch": {
       "post": {
         "tags": [
@@ -1057,7 +1156,7 @@
           "invites"
         ],
         "summary": "Lists invites, newest first.",
-        "description": "Optionally only those to one tenant, or whose metadata matches a filter.",
+        "description": "Optionally only those to one tenant or email address, in one state, or\nwhose metadata matches a filter.",
         "operationId": "list_invites",
         "parameters": [
           {
@@ -1073,6 +1172,24 @@
             "name": "metadata",
             "in": "query",
             "description": "A JSON object of strings, numbers and booleans: only objects whose\nmetadata has each of its keys at the top level with an equal value.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only invites in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/InviteState"
+            }
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "description": "Only invites to this email address, normalized as when inviting.",
             "required": false,
             "schema": {
               "type": "string"
@@ -1978,6 +2095,92 @@
       }
     },
     "/v1/registered-scopes": {
+      "get": {
+        "tags": [
+          "registered-scopes"
+        ],
+        "summary": "Lists registered scopes.",
+        "description": "Active and removed, in kind and then id order, optionally only one\ntenant's, one kind or one state.",
+        "operationId": "list_registered_scopes",
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "description": "Only scopes owned by this tenant (a UUID, a tenant key or `root`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only scopes of this kind.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only active or only removed scopes.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RegisteredScopeState"
+            }
+          },
+          {
+            "name": "after_kind",
+            "in": "query",
+            "description": "The page after this scope: the previous page's `next.kind`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after_id",
+            "in": "query",
+            "description": "With `after_kind`: the previous page's `next.id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredScopePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-konklav-capability": "konklav:scopes:register"
+      },
       "post": {
         "tags": [
           "registered-scopes"
@@ -2629,6 +2832,7 @@
           "subjects"
         ],
         "summary": "Lists subjects.",
+        "description": "Each with the login identifiers it signs in with.",
         "operationId": "list_subjects",
         "parameters": [
           {
@@ -4717,6 +4921,116 @@
         ],
         "description": "Who a role is assigned to."
       },
+      "AuditPage": {
+        "type": "object",
+        "description": "A page of audit records.",
+        "required": [
+          "records",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecord"
+            }
+          }
+        }
+      },
+      "AuditRecord": {
+        "type": "object",
+        "description": "A control-plane change that succeeded: who made it, what it was, and the\nids it touched. Never a request or answer body.",
+        "required": [
+          "id",
+          "recorded_at",
+          "actor",
+          "session",
+          "operation",
+          "path",
+          "targets",
+          "created",
+          "status",
+          "batch"
+        ],
+        "properties": {
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectId",
+                "description": "The operator's subject; `null` for the bootstrap token."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The batch the change was part of, if any."
+          },
+          "created": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of what the request created, when its answer named one."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation": {
+            "type": "string",
+            "description": "The method and route, such as `PUT /v1/subjects/{id}`."
+          },
+          "path": {
+            "type": "string",
+            "description": "The path called."
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionId",
+                "description": "The operator's session; `null` for the bootstrap token."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The answer's HTTP status.",
+            "minimum": 0
+          },
+          "targets": {
+            "type": "object",
+            "description": "The ids the path names, by parameter name.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "Batch": {
         "type": "object",
         "description": "Control-plane operations to apply in order, all or nothing.",
@@ -6711,6 +7025,29 @@
           "expired"
         ]
       },
+      "ListedSubject": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Subject"
+          },
+          {
+            "type": "object",
+            "required": [
+              "identifiers"
+            ],
+            "properties": {
+              "identifiers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The login identifiers of its active passwords, email links, phone\ncodes and secret keys, distinct and sorted. Never a secret."
+              }
+            }
+          }
+        ],
+        "description": "A listed subject, with what it signs in as."
+      },
       "Membership": {
         "type": "object",
         "required": [
@@ -7661,6 +7998,33 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RegisteredScopeChange"
+            }
+          }
+        }
+      },
+      "RegisteredScopePage": {
+        "type": "object",
+        "description": "A page of registered scopes.",
+        "required": [
+          "scopes",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Scope",
+                "description": "The last scope of this page, to pass as `after_kind` and `after_id`\nfor the next; `null` on the last page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredScope"
             }
           }
         }
@@ -9076,7 +9440,7 @@
           "subjects": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Subject"
+              "$ref": "#/components/schemas/ListedSubject"
             }
           }
         }

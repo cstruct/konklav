@@ -621,6 +621,17 @@ config_tree! {
             /// The most rows one delete removes, so no sweep holds locks long.
             #[facet(default = 1000)]
             pub batch_size: u32,
+            /// Days an audit record is kept.
+            #[facet(default = 365)]
+            pub audit_days: u32,
+        }>,
+        // r[impl audit.event]
+        /// The audit log of control-plane changes.
+        pub audit: Option<pub struct Audit {
+            /// Also put each record on the change feed as an
+            /// `audit.recorded` event, for shipping to a SIEM.
+            #[facet(default)]
+            pub events: bool,
         }>,
         // r[impl history.config]
         /// Versions of the rows authorization reads, kept so decisions can
@@ -675,7 +686,16 @@ impl FeedConfig {
                 retention.map_or(300, |r| r.sweep_interval_seconds).max(1),
             )),
             batch: i64::from(retention.map_or(1000, |r| r.batch_size).max(1)),
+            audit: chrono::Duration::days(i64::from(
+                retention.map_or(365, |r| r.audit_days).max(1),
+            )),
         }
+    }
+
+    /// Whether audit records also go on the change feed.
+    #[must_use]
+    pub fn audit_events(&self) -> bool {
+        self.audit.as_ref().is_some_and(|audit| audit.events)
     }
 
     #[must_use]

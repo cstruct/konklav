@@ -8,15 +8,19 @@
 
 mod access_requests;
 mod app;
+mod audit;
 mod authz;
+mod batch;
 mod clients;
 pub mod common;
 mod console;
 mod home;
 mod invites;
 mod keys;
+mod metadata;
 mod passkeys;
 mod sessions;
+mod shares;
 mod sign_in;
 mod subjects;
 mod tenants;

@@ -14,6 +14,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    audit_record (id) {
+        id -> Uuid,
+        recorded_at -> Timestamptz,
+        actor_subject_id -> Nullable<Uuid>,
+        actor_session_id -> Nullable<Uuid>,
+        operation -> Text,
+        path -> Text,
+        targets -> Jsonb,
+        created_id -> Nullable<Text>,
+        target_ids -> Array<Text>,
+        status -> Int2,
+        batch_id -> Nullable<Uuid>,
+    }
+}
+
+diesel::table! {
     backchannel_logout (id) {
         id -> Uuid,
         client_id -> Text,
@@ -444,6 +460,7 @@ diesel::joinable!(template_policy -> template (template_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     access_request,
+    audit_record,
     backchannel_logout,
     batch_result,
     bearer_assertion,

@@ -1132,3 +1132,46 @@ async fn only_control_all_invites_into_global_roles_that_name_konklav_actions() 
     let admin = invite(&app, json!({"global_roles": ["konklav.admin"]})).await;
     assert_eq!(admin.status, StatusCode::CREATED, "{:?}", admin.body);
 }
+
+// r[verify authn.invite.list-filters]
+#[tokio::test(flavor = "multi_thread")]
+async fn invites_are_listed_by_state_and_address() {
+    let app = TestApp::new().await;
+    let emailed = invite(&app, json!({"email": "Ada@Example.com"})).await;
+    assert!(emailed.status.is_success(), "{:?}", emailed.body);
+    let emailed = emailed.body["invite_id"].as_str().unwrap().to_owned();
+    let link = invite(&app, json!({})).await;
+    let link = link.body["invite_id"].as_str().unwrap().to_owned();
+    app.control(Method::POST, &format!("/v1/invites/{link}/revoke"), None)
+        .await;
+    let ids = |query: &'static str| {
+        let app = &app;
+        async move {
+            let reply = app
+                .control(Method::GET, &format!("/v1/invites?{query}"), None)
+                .await;
+            assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.body);
+            reply.body["invites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|invite| invite["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    let none: [String; 0] = [];
+    assert_eq!(ids("state=pending").await, std::slice::from_ref(&emailed));
+    assert_eq!(ids("state=revoked").await, std::slice::from_ref(&link));
+    assert_eq!(ids("state=redeemed").await, none);
+    assert_eq!(ids("state=expired").await, none);
+    assert_eq!(
+        ids("email=ada%40example.com").await,
+        std::slice::from_ref(&emailed)
+    );
+    assert_eq!(
+        ids("email=ADA%40EXAMPLE.COM&state=pending").await,
+        [emailed]
+    );
+    assert_eq!(ids("email=ada%40example.com&state=revoked").await, none);
+    assert_eq!(ids("email=bob%40example.com").await, none);
+}

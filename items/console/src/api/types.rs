@@ -42,6 +42,15 @@ pub struct Subject {
     /// When the subject was erased, if it was.
     #[serde(default)]
     pub erased_at: Option<String>,
+    /// What it signs in as; only listings carry it.
+    #[serde(default)]
+    pub identifiers: Vec<String>,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
 }
 
 impl Subject {
@@ -102,6 +111,17 @@ pub struct Credential {
     pub revoked_at: Option<String>,
     pub revoked_reason: Option<String>,
     pub break_glass: bool,
+    /// Whether its subject has yet to set up the MFA factors it requires.
+    #[serde(default)]
+    pub mfa_setup_pending: bool,
+    #[serde(default)]
+    pub session_flags: Vec<String>,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
 }
 
 impl Credential {
@@ -141,7 +161,8 @@ pub struct RotatedSlot {
 pub struct Session {
     pub id: String,
     pub subject_id: String,
-    pub credential_id: String,
+    /// None only for an ended session of an erased subject.
+    pub credential_id: Option<String>,
     pub tenant_id: Option<String>,
     pub membership_id: Option<String>,
     pub stage: String,
@@ -149,7 +170,19 @@ pub struct Session {
     pub amr: Vec<String>,
     pub flags: Vec<String>,
     pub impersonator_subject_id: Option<String>,
+    #[serde(default)]
+    pub parent_session_id: Option<String>,
     pub oidc_client_id: Option<String>,
+    #[serde(default)]
+    pub oidc_scopes: Vec<String>,
+    /// MFA factors verified in the session.
+    #[serde(default)]
+    pub mfa_factors: Vec<String>,
+    /// The DPoP key thumbprint of a bound session.
+    #[serde(default)]
+    pub dpop_jkt: Option<String>,
+    #[serde(default)]
+    pub auth_time: Option<String>,
     pub created_at: String,
     pub expires_at: String,
     pub revoked_at: Option<String>,
@@ -185,6 +218,12 @@ pub struct Tenant {
     #[serde(default)]
     pub key: Option<String>,
     pub created_at: String,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -203,6 +242,12 @@ pub struct Membership {
     pub facts: Value,
     pub managed_by: Option<String>,
     pub created_at: String,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -355,6 +400,8 @@ pub struct OidcClient {
     pub redirect_uris: Vec<String>,
     pub has_secret: bool,
     pub disabled_at: Option<String>,
+    pub metadata: Value,
+    pub metadata_etag: String,
     pub raw: Value,
 }
 
@@ -370,6 +417,10 @@ impl<'de> Deserialize<'de> for OidcClient {
             #[serde(default)]
             has_secret: bool,
             disabled_at: Option<String>,
+            #[serde(default)]
+            metadata: Value,
+            #[serde(default)]
+            metadata_etag: String,
         }
         let raw = Value::deserialize(deserializer)?;
         let fields = Fields::deserialize(&raw).map_err(serde::de::Error::custom)?;
@@ -380,6 +431,8 @@ impl<'de> Deserialize<'de> for OidcClient {
             redirect_uris: fields.redirect_uris,
             has_secret: fields.has_secret,
             disabled_at: fields.disabled_at,
+            metadata: fields.metadata,
+            metadata_etag: fields.metadata_etag,
             raw,
         })
     }
@@ -396,6 +449,7 @@ impl OidcClient {
                 "id",
                 "has_secret",
                 "disabled_at",
+                "metadata_etag",
                 "created_at",
                 "updated_at",
             ] {
@@ -418,6 +472,144 @@ pub struct CreatedInvite {
     /// A link-only invite's token, shown only once.
     #[serde(default)]
     pub token: Option<String>,
+}
+
+/// An invite, without its token.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Invite {
+    pub id: String,
+    /// None for a link-only invite.
+    pub email: Option<String>,
+    pub tenant: Option<String>,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    #[serde(default)]
+    pub global_roles: Vec<String>,
+    pub membership: Option<String>,
+    /// `pending`, `redeemed`, `revoked` or `expired`.
+    pub state: String,
+    pub expires_at: String,
+    /// When it was redeemed or revoked.
+    pub consumed_at: Option<String>,
+    #[serde(default)]
+    pub sign_up: bool,
+    #[serde(default)]
+    pub mfa_factors_required: i32,
+    #[serde(default)]
+    pub public_metadata: Value,
+    pub invited_by: Option<String>,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
+}
+
+impl Invite {
+    /// Who it is for: an address, or whoever holds its link.
+    #[must_use]
+    pub fn addressee(&self) -> String {
+        self.email
+            .clone()
+            .unwrap_or_else(|| "a link-only invite".to_owned())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct InvitePage {
+    pub invites: Vec<Invite>,
+    pub next: Option<String>,
+}
+
+/// A share of one tenant's scope with another tenant.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Share {
+    pub id: String,
+    pub owner: String,
+    pub recipient: String,
+    pub scope: Scope,
+    #[serde(default)]
+    pub recipient_scope: Option<Scope>,
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub attributes: Value,
+    #[serde(default)]
+    pub valid_from: Option<String>,
+    #[serde(default)]
+    pub valid_until: Option<String>,
+    /// `offered`, `accepted` or `revoked`.
+    pub state: String,
+    pub accepted_at: Option<String>,
+    pub revoked_at: Option<String>,
+    /// `owner` or `recipient`.
+    pub revoked_by: Option<String>,
+    pub created_at: String,
+    /// An object, opaque to Konklav.
+    #[serde(default)]
+    pub metadata: Value,
+    /// Sent back as `If-Match` when patching `metadata`.
+    #[serde(default)]
+    pub metadata_etag: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ShareList {
+    pub shares: Vec<Share>,
+}
+
+/// A relying system's object, recorded with its tenant.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RegisteredScope {
+    pub kind: String,
+    pub id: String,
+    pub tenant: String,
+    #[serde(default)]
+    pub containers: Vec<Scope>,
+    pub state: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RegisteredScopePage {
+    pub scopes: Vec<RegisteredScope>,
+    /// The last scope listed, when there may be more.
+    pub next: Option<Scope>,
+}
+
+/// A control-plane change that succeeded.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AuditRecord {
+    pub id: String,
+    pub recorded_at: String,
+    /// `None` for the bootstrap token.
+    pub actor: Option<String>,
+    pub session: Option<String>,
+    /// Method and route, such as `PUT /v1/subjects/{id}`.
+    pub operation: String,
+    pub path: String,
+    #[serde(default)]
+    pub targets: std::collections::BTreeMap<String, String>,
+    pub created: Option<String>,
+    pub status: u16,
+    pub batch: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AuditPage {
+    pub records: Vec<AuditRecord>,
+    pub next: Option<String>,
+}
+
+/// One operation's answer in a committed batch.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BatchResult {
+    pub status: u16,
+    pub body: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct BatchResults {
+    pub results: Vec<BatchResult>,
 }
 
 #[cfg(test)]
@@ -497,6 +689,10 @@ mod tests {
             revoked_at: None,
             revoked_reason: None,
             break_glass: false,
+            mfa_setup_pending: false,
+            session_flags: Vec::new(),
+            metadata: Value::Null,
+            metadata_etag: String::new(),
         };
         assert!(!credential.can_be_break_glass());
         credential.kind = "secret_key".into();

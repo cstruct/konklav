@@ -80,6 +80,7 @@ async fn server() -> Server {
             batches: konklav_server::batch_api::BatchLimits::DEFAULT,
             metadata_limit: konklav_server::metadata::DEFAULT_LIMIT,
             dpop_urls: Vec::new(),
+            audit_events: false,
         }),
         feed: Arc::new(FeedHub::new(Duration::from_millis(100))),
     };

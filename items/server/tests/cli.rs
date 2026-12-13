@@ -537,7 +537,7 @@ async fn typed_commands_manage_the_control_plane() {
         })
         .await
         .unwrap();
-    assert!(services.subjects.iter().any(|s| s.id == subject.id));
+    assert!(services.subjects.iter().any(|s| s.subject.id == subject.id));
     let found = session
         .subjects(&SubjectQuery {
             identifier: Some(EMAIL.into()),
@@ -545,7 +545,7 @@ async fn typed_commands_manage_the_control_plane() {
         })
         .await
         .unwrap();
-    assert_eq!(found.subjects[0].id.to_string(), operator_id);
+    assert_eq!(found.subjects[0].subject.id.to_string(), operator_id);
     let disabled = session.set_subject_enabled(&id, false).await.unwrap();
     assert_eq!(disabled.state, SubjectState::Disabled);
     session.set_subject_enabled(&id, true).await.unwrap();
@@ -628,6 +628,24 @@ async fn typed_commands_manage_the_control_plane() {
     assert_eq!(listed.invites.len(), 1);
     let revoked = session.revoke_invite(&invite).await.unwrap();
     assert_eq!(revoked.state, InviteState::Revoked);
+
+    // The audit log names the operator and what they revoked.
+    let audit = session
+        .audit(&konklav_api::AuditQuery {
+            target: Some(invite.clone()),
+            ..konklav_api::AuditQuery::default()
+        })
+        .await
+        .unwrap();
+    let operations: Vec<_> = audit.records.iter().map(|r| r.operation.as_str()).collect();
+    assert_eq!(
+        operations,
+        ["POST /v1/invites/{id}/revoke", "POST /v1/invites"]
+    );
+    assert_eq!(
+        audit.records[0].actor.map(|a| a.to_string()).as_deref(),
+        Some(operator_id.as_str())
+    );
 
     // Sessions: the operator's other session goes, this one stays.
     let other = app.login(EMAIL, PASSWORD).await;

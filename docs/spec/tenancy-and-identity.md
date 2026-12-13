@@ -60,6 +60,12 @@ r[subject.kind]
 Every subject MUST have a kind, `human` or `service`. Service subjects MUST
 NOT authenticate with interactive credentials.
 
+r[subject.list.identifiers]
+Each subject the control plane lists MUST carry the login identifiers of
+its active credentials that are found by one (passwords, email links, phone
+codes and secret keys), so subjects can be told apart without reading each
+one. It MUST NOT carry any secret.
+
 r[subject.state]
 A subject MUST be `active`, `disabled` or `erased`. Disabling a subject MUST
 revoke all of its sessions and block new ones. An erased subject MUST stay

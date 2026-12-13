@@ -326,10 +326,11 @@ async fn run(
     // transaction open; the pool discards a connection in that state rather
     // than reusing it.
     let shared = Shared(Arc::new(Mutex::new(conn)));
+    let batch = crate::audit::BatchId(uuid::Uuid::now_v7());
     let mut results = Vec::with_capacity(operations.len());
     let mut failure = None;
     for (operation, &position) in operations.iter().zip(positions) {
-        match dispatch(router, &shared, headers, operation.clone()).await {
+        match dispatch(router, &shared, batch, headers, operation.clone()).await {
             Ok(result) => results.push(result),
             Err(response) => {
                 failure = Some(failed(position, *response).await);
@@ -396,6 +397,7 @@ async fn run(
 async fn dispatch(
     router: &Router,
     shared: &Shared,
+    batch: crate::audit::BatchId,
     headers: &HeaderMap,
     operation: BatchOperation,
 ) -> Result<BatchResult, Failure> {
@@ -428,6 +430,7 @@ async fn dispatch(
         .body(body)
         .map_err(|_| fail(ApiError::invalid_request("not a valid path")))?;
     request.extensions_mut().insert(shared.clone());
+    request.extensions_mut().insert(batch);
     let response = match router.clone().oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},

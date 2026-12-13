@@ -384,6 +384,7 @@ async fn serve(
         )?;
     }
     auth.pacing = pacing;
+    auth.audit_events = feed.audit_events();
     auth.trusted_proxies
         .clone_from(&listen.listen.trusted_proxies);
     auth.oidc = oidc;
