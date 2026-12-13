@@ -49,6 +49,7 @@ pub(crate) fn documented() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(routes!(complete_reset))
         .routes(routes!(change_password))
         .routes(routes!(list_factors))
+        .routes(routes!(list_own_credentials))
         .routes(routes!(enroll_totp))
         .routes(routes!(enroll_email))
         .routes(routes!(activate_factor))
@@ -72,6 +73,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .merge(paced)
         .route("/mfa", get(list_factors))
+        .route("/credentials", get(list_own_credentials))
         .route("/mfa/totp", post(enroll_totp))
         .route("/mfa/email", post(enroll_email))
         .route("/mfa/{id}/activate", post(activate_factor))
@@ -408,6 +410,81 @@ async fn list_factors(
             .iter()
             .filter(|factor| !partial || factor.active)
             .map(FactorView::from)
+            .collect(),
+    ))
+}
+
+/// A credential as its subject sees it: what it signs in with, never its
+/// secret.
+#[derive(Serialize, utoipa::ToSchema)]
+#[schema(as = OwnCredential)]
+struct OwnCredentialView {
+    id: CredentialId,
+    kind: konklav_api::CredentialKind,
+    created_at: chrono::DateTime<Utc>,
+    /// How many MFA factors signing in with it requires.
+    mfa_factors_required: i16,
+    /// The address a password or email-link credential signs in with, or
+    /// the one a federated credential's provider gave.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
+    /// The number a phone-code credential signs in with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phone: Option<String>,
+    /// The identity provider of a federated credential.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
+}
+
+impl From<&Credential> for OwnCredentialView {
+    fn from(credential: &Credential) -> Self {
+        let (mut email, mut phone, mut provider) = (None, None, None);
+        match &credential.data {
+            CredentialData::Federated(data) => {
+                provider = Some(data.provider.clone());
+                email.clone_from(&data.email);
+            }
+            _ => match credential.kind() {
+                CredentialKind::Password | CredentialKind::EmailLink => {
+                    email = Some(credential.identifier.clone());
+                }
+                CredentialKind::PhoneOtp => phone = Some(credential.identifier.clone()),
+                _ => {}
+            },
+        }
+        Self {
+            id: credential.id,
+            kind: crate::transport::credential_kind(credential.kind()),
+            created_at: credential.created_at,
+            mfa_factors_required: credential.mfa_factors_required,
+            email,
+            phone,
+            provider,
+        }
+    }
+}
+
+/// Lists the caller's credentials.
+///
+/// The caller's subject's active credentials, with what each signs in
+/// with: an email address, a phone number, or an identity provider. Never
+/// a secret. Needs a full session.
+// r[impl authn.credential.own-listing]
+#[utoipa::path(get, path = "/credentials", operation_id = "list_own_credentials", tag = "credentials",
+    security(("bearer" = [])),
+    responses((status = 200, body = Vec<OwnCredentialView>)))]
+async fn list_own_credentials(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<OwnCredentialView>>, ApiError> {
+    let mut conn = state.pool.get().await?;
+    let session = full_session(&state, &mut conn, &headers).await?;
+    let credentials = credentials::list_for_subject(&mut conn, session.subject_id).await?;
+    Ok(Json(
+        credentials
+            .iter()
+            .filter(|credential| credential.is_active())
+            .map(OwnCredentialView::from)
             .collect(),
     ))
 }

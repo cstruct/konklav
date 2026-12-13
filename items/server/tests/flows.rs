@@ -1838,3 +1838,36 @@ async fn partial_sessions_cannot_use_the_relying_surface() {
     let refused = app.with_bearer(Method::GET, &path, &service).await;
     assert_eq!(refused.code(), "FORBIDDEN", "{:?}", refused.body);
 }
+
+// r[verify authn.credential.own-listing]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subject_lists_what_its_credentials_sign_in_with() {
+    let app = TestApp::new().await;
+    app.human(EMAIL, PASSWORD).await;
+    let login = app.login(EMAIL, PASSWORD).await;
+    let access = login.body["access_token"].as_str().unwrap().to_owned();
+
+    let listed = app
+        .with_bearer(Method::GET, "/v1/credentials", &access)
+        .await;
+    assert_eq!(listed.status, StatusCode::OK, "{:?}", listed.body);
+    let credentials = listed.body.as_array().unwrap();
+    assert_eq!(credentials.len(), 1);
+    assert_eq!(credentials[0]["kind"], "password");
+    assert_eq!(credentials[0]["email"], EMAIL);
+    let fields: Vec<&str> = credentials[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        fields,
+        ["created_at", "email", "id", "kind", "mfa_factors_required"],
+        "no secret or hash"
+    );
+    assert_eq!(credentials[0]["mfa_factors_required"], 0);
+
+    let anonymous = app.send(Method::GET, "/v1/credentials", &[], None).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}

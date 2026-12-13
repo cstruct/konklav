@@ -6,6 +6,26 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 
 ## [Unreleased]
 
+### Added
+
+- The login page changes the password of the person signed in, from the current one, and says that this signed them out everywhere else.
+- The login page signs the person out everywhere else (`POST /v1/sign-out/others`), after asking.
+- The login page offers passkeys in the email field's autofill, where the browser supports it, renewing the request before its five-minute ceremony expires.
+- The login page's account view shows whom the person is signed in as, and lets them register, list and remove passkeys, list and remove second factors (never below what their account requires), and link identity providers they haven't yet. Changes to how they sign in ask for the password or a passkey again when the sign-in is over ten minutes old.
+- When an identity provider's account isn't linked to anyone, the login page offers to sign in another way and then links it.
+- `login_page.email_link`, `phone_code` and `email_factors` make the login page offer sign-in with an emailed link (`{issuer}/login/#email-link=<token>`), sign-in with a code by SMS, and setting up email-code factors. Turn each on only where a relying system delivers those challenges.
+- `login_page.logo_file`, `favicon_file` and `accent_color` brand the login page. The server reads the files at startup, refuses to start when one can't be read, is over 512 KiB or isn't an image type the page shows, and serves them at `/login/brand/logo` and `/login/brand/favicon`.
+- The login page speaks the first of the browser's preferred languages it has: English and, new, Swedish.
+- `GET /v1/credentials` lists the caller's active credentials with the email address, phone number or identity provider each signs in with, and how many MFA factors each requires. Never a secret.
+
+### Changed
+
+- The login page explains every failure in its own words, chosen by the error code; it no longer shows Konklav's error `message`, which may change between releases. A failure with no answer from the server says so, and a failure while the page loads offers to try again.
+- When Konklav rate-limits attempts, the login page counts down the wait its `Retry-After` names and keeps retrying disabled until then.
+- The login page works with the browser's Back button: from resetting a password, signing up, a sign-in link or code, changing the password or setting up an authenticator app, Back returns to where it was opened instead of leaving the page and its login request.
+- The login page moves focus to each new view's heading (or its first field), ties errors to their fields, and announces only status and errors rather than every view change. Password fields have a button that shows what was typed, and new passwords say as they are typed whether they are long enough and whether the two match.
+- After "Email me a code", the login page offers to send another, and shows a line while it loads the second factors.
+
 ## [1.15.0] - 2026-12-09
 
 ### Added

@@ -2,29 +2,43 @@
   // A link-only invite, opened by someone already signed in: redeem it as
   // them, or sign in as someone else (`r[oidc.provider.login-page.invites]`).
 
-  import { claimsOf } from "./lib/api";
+  import { onMount } from "svelte";
+
+  import { shownIdentity, type OwnCredential } from "./lib/account";
+  import { claimsOf, type Konklav } from "./lib/api";
+  import { t } from "./lib/i18n";
+  import { limit } from "./lib/limit.svelte";
 
   interface Props {
     title: string;
-    token: string;
+    konklav: Konklav;
     busy: boolean;
     message?: string;
     onAccept: () => void;
     onSwitch: () => void;
   }
 
-  let { title, token, busy, message, onAccept, onSwitch }: Props = $props();
+  let { title, konklav, busy, message, onAccept, onSwitch }: Props = $props();
 
-  const claims = $derived(claimsOf(token));
+  let who: string | null = $state(null);
+  const subject = $derived(claimsOf(konklav.accessToken ?? "").sub ?? "");
+
+  onMount(async () => {
+    try {
+      who = shownIdentity(await konklav.call<OwnCredential[]>("GET", "/credentials"));
+    } catch {
+      // The account id says whom, if less readably.
+    }
+  });
 </script>
 
 <h1>{title}</h1>
-<p>You've been invited.</p>
-<p class="muted">You're signed in as <code>{claims.sub ?? "unknown"}</code>. Accept the invite for this account?</p>
+<p>{t("invite.invited")}</p>
+<p class="muted">{t("invite.signedInAs", { who: who ?? subject })}</p>
 {#if message}
   <p class="error" role="alert">{message}</p>
 {/if}
 <div class="stack">
-  <button type="button" disabled={busy} onclick={onAccept}>Accept invite</button>
-  <button type="button" class="secondary" disabled={busy} onclick={onSwitch}>Use another account</button>
+  <button type="button" disabled={busy || limit.active} onclick={onAccept}>{t("invite.accept")}</button>
+  <button type="button" class="secondary" disabled={busy} onclick={onSwitch}>{t("common.useAnotherAccount")}</button>
 </div>

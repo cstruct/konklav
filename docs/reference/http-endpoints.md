@@ -120,6 +120,7 @@ relying system to deliver.
 | `POST` | `/v1/login/mfa` | Proves one MFA factor in a partial session. Once enough are proven, the session is a full one and gets its refresh token. A credential that awaits MFA setup may prove an inactive TOTP factor, which the code activates. Paced. | access token (partial session); browser checks for browser sessions | |
 | `POST` | `/v1/step-up` | Proves a factor, the password or a passkey again, refreshing the session's authentication time. Paced. | access token (full session) | |
 | `GET` | `/v1/mfa` | The subject's MFA factors. A partial session sees only the active ones. | access token | |
+| `GET` | `/v1/credentials` | The subject's active credentials, with the email address, phone number or identity provider each signs in with. Never a secret. | access token (full session) | |
 | `POST` | `/v1/mfa/totp` | Registers an inactive TOTP factor. | access token (recent own session, or a partial session whose credential awaits MFA setup) | |
 | `POST` | `/v1/mfa/email` | Registers an inactive email-code factor and sends a code to activate it. | access token (recent own session) | |
 | `POST` | `/v1/mfa/{id}/activate` | Activates a factor with a code from it. | access token (recent own session) | |
@@ -247,7 +248,8 @@ the issuer root. These paths exist only with `login_page` enabled.
 |---|---|---|---|---|
 | `GET` | `/login` | Redirects to `/login/`, keeping the query. | none | `login_page` |
 | `GET` | `/login/` | The page. | none | `login_page` |
-| `GET` | `/login/config.json` | Which sign-in methods are configured, for the page. | none | `login_page` |
+| `GET` | `/login/config.json` | Which sign-in methods are configured, and the page's branding, for the page. | none | `login_page` |
+| `GET` | `/login/brand/{name}` | The deployment's `logo` or `favicon`, from `logo_file` and `favicon_file`. | none | `login_page` |
 | `GET` | `/login/{*path}` | The page's other files. | none | `login_page` |
 
 ## Relying surface

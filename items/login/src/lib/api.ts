@@ -1,18 +1,40 @@
 // Konklav's subject-facing surface, called from the page's own origin.
 
 import { proof } from "./dpop";
+import { pause } from "./limit.svelte";
 
-/** Konklav's error envelope: `{"error": {"code": "…", "message": "…"}}`. */
+/**
+ * Konklav's error envelope: `{"error": {"code": "…", "message": "…"}}`.
+ * The page shows people a sentence chosen by `code` (`errorText` in
+ * `flow.ts`), never `message`, which may change between releases.
+ */
 export class KonklavError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** Seconds to wait before retrying, from `Retry-After`. */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: unknown, retryAfter?: number) {
     const error = (body as { error?: { code?: string; message?: string } } | null)?.error;
     super(error?.message ?? `Konklav answered ${status}`);
     this.status = status;
     this.code = error?.code;
+    this.retryAfter = retryAfter;
   }
+}
+
+/**
+ * A `Retry-After` header's wait in whole seconds: either delay-seconds or
+ * an HTTP date, measured from `now` (milliseconds). Undefined when absent
+ * or unreadable.
+ */
+export function retryAfterSeconds(header: string | null, now: number): number | undefined {
+  const value = header?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value);
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
 }
 
 /** What a login, MFA step, tenant selection or refresh answers with. */
@@ -68,7 +90,15 @@ export class Konklav {
     } catch {
       data = null;
     }
-    if (!response.ok) throw new KonklavError(response.status, data);
+    if (!response.ok) {
+      const error = new KonklavError(
+        response.status,
+        data,
+        retryAfterSeconds(response.headers.get("retry-after"), Date.now()),
+      );
+      if (error.code === "RATE_LIMITED") pause(error.retryAfter);
+      throw error;
+    }
     return data as T;
   }
 

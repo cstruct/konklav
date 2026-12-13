@@ -397,6 +397,27 @@ config_tree! {
             /// `{issuer}/login/#reset=<token>`.
             #[facet(default)]
             pub password_reset: bool,
+            /// Offer sign-in with an emailed link. Turn it on only where a
+            /// relying system delivers `email_link` challenges, as links to
+            /// `{issuer}/login/#email-link=<token>`.
+            #[facet(default)]
+            pub email_link: bool,
+            /// Offer sign-in with a code sent by SMS. Turn it on only where
+            /// a relying system delivers `phone_code` challenges.
+            #[facet(default)]
+            pub phone_code: bool,
+            /// Offer setting up email-code MFA factors. Turn it on only
+            /// where a relying system delivers `mfa_email_code` challenges.
+            #[facet(default)]
+            pub email_factors: bool,
+            /// An SVG, PNG or WebP file shown above the page's title, read
+            /// at startup.
+            pub logo_file: Option<String>,
+            /// An SVG, PNG or ICO file for the page's tab icon, read at
+            /// startup.
+            pub favicon_file: Option<String>,
+            /// The colour of buttons and links, as `#rrggbb`.
+            pub accent_color: Option<String>,
         }>,
         /// The native login hand-off: native apps on a subject's computer,
         /// such as the operator CLI, sign in through the login application

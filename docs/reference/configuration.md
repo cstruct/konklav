@@ -192,6 +192,12 @@ reads as no section. See [`items/login`](../../items/login/README.md).
 | `enabled` | bool | true | |
 | `title` | string | `Sign in` | The page's heading and title. |
 | `password_reset` | bool | false | Offer password reset links on the page. Turn it on only where a relying system delivers `reset_password` challenges, linking to `{issuer}/login/#reset=<token>`. |
+| `email_link` | bool | false | Offer sign-in with an emailed link. Turn it on only where a relying system delivers `email_link` challenges, linking to `{issuer}/login/#email-link=<token>`. |
+| `phone_code` | bool | false | Offer sign-in with a code sent by SMS. Turn it on only where a relying system delivers `phone_code` challenges. |
+| `email_factors` | bool | false | Offer setting up email-code MFA factors on the page. Turn it on only where a relying system delivers `mfa_email_code` challenges. |
+| `logo_file` | path | none | An SVG, PNG or WebP file of at most 512 KiB, shown above the page's title. Read at startup. |
+| `favicon_file` | path | none | An SVG, PNG or ICO file of at most 512 KiB for the page's tab icon. Read at startup. |
+| `accent_color` | string | the page's blue | The colour of buttons and links, as `#rrggbb`. Text on buttons is black or white, whichever reads better on it. |
 
 ### `native_handoff` (optional)
 

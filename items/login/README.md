@@ -29,13 +29,33 @@ without the deployment writing a login application of its own.
     requires it, setting up an authenticator app first when the account has
     no factor yet and awaits MFA setup, as one signed up with an invite that
     requires MFA does
-  - passkeys, when `passkeys` is configured
+  - passkeys, when `passkeys` is configured, with the button or from the
+    email field's autofill where the browser offers passkeys there
   - identity providers, OpenID providers and GitHub alike, one button
-    each, with MFA afterwards when the provider requires local factors
-- Without a login request, showing who is signed in, setting up an
-  authenticator app (a TOTP factor, after proving the password or a
-  passkey again when the sign-in is over ten minutes old), and signing
-  out, which ends every client session started from that sign-in.
+    each, with MFA afterwards when the provider requires local factors;
+    when the provider's account isn't linked to anyone, signing in another
+    way and then linking it
+  - an emailed link (`/login/#email-link=<token>`) and a code by SMS, when
+    `login_page.email_link` and `login_page.phone_code` are on
+- Without a login request, the person's account: whom they're signed in
+  as; changing the password (which signs them out everywhere else);
+  registering, listing and removing passkeys; listing and removing second
+  factors, never leaving fewer than the account requires; setting up an
+  authenticator app, and codes by email when `login_page.email_factors`
+  is on; linking the identity providers they haven't yet; signing out
+  everywhere else; and signing out, which ends every client session
+  started from that sign-in. Changes to how they sign in ask for the
+  password or a passkey again when the sign-in is over ten minutes old.
+- Explaining every failure in its own words, chosen by Konklav's error
+  code rather than its message, and, when Konklav rate-limits attempts,
+  counting down its `Retry-After` with retrying disabled until then.
+- Speaking the first of the browser's preferred languages that it has
+  (English and Swedish), and showing the deployment's logo, tab icon and
+  accent colour (`login_page.logo_file`, `favicon_file`, `accent_color`).
+- Working with the browser's Back button (from a nested view back to
+  sign-in or the account, without losing a login request), keyboards and
+  screen readers (focus moves to each new view's heading or first field,
+  errors are tied to their fields), and password managers.
 - Password reset, when `login_page.password_reset` is on: asking for a
   reset link, and choosing a new password from one
   (`/login/#reset=<token>`).
@@ -49,12 +69,12 @@ Out of scope:
 - Choosing a tenant when the request names none: Konklav has no endpoint
   that lists a subject's memberships, so the client's session gets none.
 - Deciding access requests: operators do that on the control plane.
-- Email-link and phone-code sign-in: they need a relying system that
-  delivers challenges. Password reset needs one too, which is why it is
-  off unless configured.
-- Registration outside invites, consent screens (clients are
-  pre-consented), managing passkeys, email-code factors and removing
-  factors; the console does the latter for operators.
+- Listing one's own sessions one by one: only the control plane lists
+  sessions.
+- Recovery codes and changing the email address: Konklav has no endpoint
+  for them.
+- Registration outside invites, and consent screens (clients are
+  pre-consented).
 
 ## Public interface
 
@@ -65,31 +85,49 @@ Out of scope:
   `assets/`, and `config.json`, which the server writes and the page reads
   on load (`src/lib/settings.ts`): the title, whether passkeys are
   configured, the identity providers and the URL they return to,
-  whether the server takes access requests, and whether to offer password
-  reset.
+  whether the server takes access requests, which delivered challenges
+  to offer (password reset, sign-in links and codes, email-code factors),
+  and the branding; plus `brand/logo` and `brand/favicon` when configured.
 - Links a relying system's delivery worker (or anyone) may send people to:
   `{issuer}/login/#reset=<token>` for a `reset_password` delivery request,
-  and `{issuer}/login/#invite=<token>` for an invite. The token goes in the
+  `{issuer}/login/#email-link=<token>` for an `email_link` one, and
+  `{issuer}/login/#invite=<token>` for an invite. The token goes in the
   fragment, which browsers never send to a server, and the page removes it
   from the address before using it.
 - `src/lib/`, the logic apart from the components:
   - `api.ts`: calls to `/v1` with a DPoP proof each, Konklav's error
     envelope, and where `/v1` is relative to the page
   - `dpop.ts`: the page's non-extractable P-256 key and its proofs
-  - `webauthn.ts`: passkey options and assertions to and from webauthn-rs'
-    JSON
+  - `webauthn.ts`: passkey options, assertions and attestations to and
+    from webauthn-rs' JSON, and passkeys in autofill
+  - `account.ts`: the account's calls and decisions: passwords, passkeys,
+    factors, linking providers
+  - `i18n.ts` and `strings/`: the page's text in each language, every one
+    checked against English's keys
+  - `brand.ts`: applying the deployment's accent colour and tab icon
+  - `history.ts`: which views Back steps back from
+  - `limit.svelte.ts`, `wait.ts`: the rate-limit countdown
+  - `autofill.ts`: keeping a conditional passkey request open
   - `login-request.ts`: the request id from the address, its kind, the
     requester's name, `prompt`, and keeping the id across an identity
     provider's round trip
   - `flow.ts`: what to do on load and after each step, without the DOM,
     the access-request calls, and the decisions of the invite, reset and
     authenticator-app views
-  - `links.ts`: the reset and invite tokens in the address's fragment,
-    and keeping an invite's across an identity provider's round trip
+  - `links.ts`: the reset, invite and sign-in link tokens in the
+    address's fragment, and keeping an invite's and the chosen provider
+    across an identity provider's round trip
   - `qr.ts`: a QR code encoder for the authenticator app's `otpauth://` link,
     written here so the page keeps no runtime dependencies
-- `src/*.svelte`: the views (`App`, `SignIn`, `Mfa`, `Confirm`, `RequestAccess`,
-  `Account`, `Totp`, `Qr`, `ResetStart`, `NewPassword`, `InviteConfirm`).
+- `src/*.svelte`: the views (`App`, `SignIn`, `EmailLink`, `PhoneCode`, `Mfa`,
+  `Confirm`, `RequestAccess`, `Account`, `StepUp`, `Totp`, `Qr`, `ResetStart`,
+  `NewPassword`, `NewPasswordFields`, `PasswordInput`, `ChangePassword`,
+  `InviteConfirm`, `RateLimit`).
+
+To add a language, copy `src/lib/strings/en.ts` to `<code>.ts` under its
+BCP 47 primary subtag, translate every text keeping each `{parameter}`,
+and add it to `LANGUAGES` in `src/lib/i18n.ts`; `npm run check` and the
+tests refuse a table that misses a key or a parameter.
 
 ## Relationships
 

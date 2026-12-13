@@ -46,6 +46,45 @@
         ]
       }
     },
+    "/v1/credentials": {
+      "get": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Lists the caller's credentials.",
+        "description": "The caller's subject's active credentials, with what each signs in\nwith: an email address, a phone number, or an identity provider. Never\na secret. Needs a full session.",
+        "operationId": "list_own_credentials",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OwnCredential"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error; branch on `error.code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/credentials/oidc/{provider}/link": {
       "post": {
         "tags": [
@@ -3997,6 +4036,18 @@
         "format": "uuid",
         "description": "Identifies a credential. For secret keys it is also the login\nidentifier."
       },
+      "CredentialKind": {
+        "type": "string",
+        "enum": [
+          "password",
+          "secret_key",
+          "email_link",
+          "phone_otp",
+          "federated",
+          "client",
+          "public_key"
+        ]
+      },
       "Cursor": {
         "type": "integer",
         "format": "int64",
@@ -4973,6 +5024,54 @@
           },
           "subject": {
             "$ref": "#/components/schemas/SubjectId"
+          }
+        }
+      },
+      "OwnCredential": {
+        "type": "object",
+        "description": "A credential as its subject sees it: what it signs in with, never its\nsecret.",
+        "required": [
+          "id",
+          "kind",
+          "created_at",
+          "mfa_factors_required"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address a password or email-link credential signs in with, or\nthe one a federated credential's provider gave."
+          },
+          "id": {
+            "$ref": "#/components/schemas/CredentialId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CredentialKind"
+          },
+          "mfa_factors_required": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many MFA factors signing in with it requires."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The number a phone-code credential signs in with."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity provider of a federated credential."
           }
         }
       },

@@ -2,7 +2,10 @@
   // A new password, typed twice: for a password reset, for an emailed
   // invite's address, or for signing up with an invite.
 
-  import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "./lib/flow";
+  import NewPasswordFields from "./NewPasswordFields.svelte";
+  import { newPasswordProblem } from "./lib/flow";
+  import { t } from "./lib/i18n";
+  import { limit } from "./lib/limit.svelte";
 
   interface Props {
     title: string;
@@ -29,7 +32,7 @@
     message,
     onSubmit,
     onBack,
-    back = "Back",
+    back,
   }: Props = $props();
 
   let identifier = $state("");
@@ -55,54 +58,31 @@
 {/if}
 
 <form onsubmit={submit}>
-  {#if askIdentifier}
-    <label>
-      Email
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        name="username"
-        type="text"
-        inputmode="email"
-        autocomplete="username"
-        autocapitalize="none"
-        spellcheck="false"
-        required
-        autofocus
-        bind:value={identifier}
-      />
-    </label>
-  {/if}
-  <label>
-    {once ? "Password" : "New password"}
-    <!-- svelte-ignore a11y_autofocus -->
-    <input
-      name="password"
-      type="password"
-      autocomplete={once ? "current-password" : "new-password"}
-      minlength={MIN_PASSWORD_LENGTH}
-      required
-      autofocus={!askIdentifier}
-      bind:value={password}
-    />
-  </label>
-  {#if !once}
-    <label>
-      Repeat it
-      <input
-        name="repeated"
-        type="password"
-        autocomplete="new-password"
-        minlength={MIN_PASSWORD_LENGTH}
-        required
-        bind:value={repeated}
-      />
-    </label>
-  {/if}
-  <button type="submit" disabled={busy}>{label}</button>
+  <fieldset disabled={busy}>
+    {#if askIdentifier}
+      <label>
+        {t("common.email")}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          name="username"
+          type="text"
+          inputmode="email"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+          autofocus
+          bind:value={identifier}
+        />
+      </label>
+    {/if}
+    <NewPasswordFields bind:password bind:repeated {once} autofocus={!askIdentifier} />
+    <button type="submit" disabled={limit.active}>{label}</button>
+  </fieldset>
 </form>
 
 {#if onBack}
   <div class="footer">
-    <button type="button" class="link" disabled={busy} onclick={onBack}>{back}</button>
+    <button type="button" class="link" disabled={busy} onclick={onBack}>{back ?? t("common.back")}</button>
   </div>
 {/if}

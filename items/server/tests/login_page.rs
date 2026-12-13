@@ -26,16 +26,12 @@ const PASSWORD: &str = "correct horse battery";
 const VERIFIER: &str = "a-code-verifier-that-is-long-enough-to-be-valid-0123456789";
 
 fn page() -> LoginPage {
-    LoginPage {
-        title: "Example Corp".into(),
-        passkeys: false,
-        password_reset: false,
-        identity_providers: vec![ProviderLink {
-            id: "ops".into(),
-            name: "Ops directory".into(),
-        }],
-        return_to: LoginPage::url(ISSUER),
-    }
+    let mut page = LoginPage::plain("Example Corp", LoginPage::url(ISSUER));
+    page.identity_providers = vec![ProviderLink {
+        id: "ops".into(),
+        name: "Ops directory".into(),
+    }];
+    page
 }
 
 /// An app serving the login page as `serve` sets it up: the page is the
@@ -153,11 +149,47 @@ async fn the_page_learns_what_it_offers_from_its_config() {
             "title": "Example Corp",
             "passkeys": false,
             "password_reset": false,
+            "email_link": false,
+            "phone_code": false,
+            "email_factors": false,
             "identity_providers": [{"id": "ops", "name": "Ops directory"}],
             "return_to": "https://auth.example/login/",
+            "accent_color": null,
+            "logo": false,
+            "favicon": false,
             "access_requests": false,
         })
     );
+}
+
+// r[verify oidc.provider.login-page.branding]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_serves_the_deployments_logo_and_colour() {
+    let dir = std::env::temp_dir().join(format!("konklav-brand-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let logo = dir.join("logo.svg");
+    std::fs::write(&logo, r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+    let mut branded = page();
+    branded.accent_color = Some("#0a7f5a".into());
+    branded
+        .read_brand_files(Some(logo.to_str().unwrap()), None)
+        .unwrap();
+    let app = TestApp::with_auth(move |auth| auth.login_page = Some(branded.clone())).await;
+
+    let config = app.send(Method::GET, "/login/config.json", &[], None).await;
+    assert_eq!(config.body["accent_color"], "#0a7f5a");
+    assert_eq!(config.body["logo"], true);
+    assert_eq!(config.body["favicon"], false);
+
+    let served = app.send(Method::GET, "/login/brand/logo", &[], None).await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(header(&served, "content-type"), "image/svg+xml");
+    assert_protected(&served);
+    for missing in ["/login/brand/favicon", "/login/brand/other"] {
+        let reply = app.send(Method::GET, missing, &[], None).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{missing}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 // r[verify oidc.provider.login-page.access-requests]

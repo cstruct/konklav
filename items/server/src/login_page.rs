@@ -46,15 +46,84 @@ pub fn available() -> bool {
 
 /// The login page's settings, built once at startup.
 #[derive(Clone, Debug, Serialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches, sent to the page as config.json's flags"
+)]
 pub struct LoginPage {
     pub title: String,
     pub passkeys: bool,
     /// Whether the page offers password reset links.
     pub password_reset: bool,
+    /// Whether the page offers sign-in with an emailed link.
+    pub email_link: bool,
+    /// Whether the page offers sign-in with a code sent by SMS.
+    pub phone_code: bool,
+    /// Whether the page offers setting up email-code MFA factors.
+    pub email_factors: bool,
     /// Identity providers to offer, in configuration order.
     pub identity_providers: Vec<ProviderLink>,
     /// The page's own URL, which identity providers return to.
     pub return_to: String,
+    /// The colour of buttons and links, `#rrggbb`.
+    pub accent_color: Option<String>,
+    /// Whether `brand/logo` serves a logo.
+    pub logo: bool,
+    /// Whether `brand/favicon` serves a tab icon.
+    pub favicon: bool,
+    #[serde(skip)]
+    brand: Brand,
+}
+
+/// The deployment's own files for the page, read at startup.
+#[derive(Clone, Debug, Default)]
+struct Brand {
+    logo: Option<BrandFile>,
+    favicon: Option<BrandFile>,
+}
+
+#[derive(Clone, Debug)]
+struct BrandFile {
+    content_type: &'static str,
+    bytes: axum::body::Bytes,
+}
+
+/// The largest logo or tab icon the page serves.
+const BRAND_FILE_MAX_BYTES: usize = 512 * 1024;
+
+impl BrandFile {
+    /// Reads a logo or tab icon, refusing types the page can't show.
+    fn read(setting: &str, path: &str, allowed: &[&str]) -> Result<Self, String> {
+        let extension = path
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !allowed.contains(&extension.as_str()) {
+            return Err(format!(
+                "login_page.{setting} `{path}` must be a {} file",
+                allowed.join(", ")
+            ));
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|error| format!("login_page.{setting} `{path}` can't be read: {error}"))?;
+        if bytes.len() > BRAND_FILE_MAX_BYTES {
+            return Err(format!(
+                "login_page.{setting} `{path}` is over {} KiB",
+                BRAND_FILE_MAX_BYTES / 1024
+            ));
+        }
+        Ok(Self {
+            content_type: content_type(&format!("file.{extension}")),
+            bytes: bytes.into(),
+        })
+    }
+}
+
+/// Whether a colour is `#rrggbb`, the one form the page accepts.
+fn is_hex_color(color: &str) -> bool {
+    color.len() == 7
+        && color.starts_with('#')
+        && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,6 +137,51 @@ impl LoginPage {
     #[must_use]
     pub fn url(issuer: &str) -> String {
         format!("{}{PATH}", issuer.trim_end_matches('/'))
+    }
+
+    /// The page with `title`, returning to `return_to`, and nothing else
+    /// offered: no passkeys, providers, links, codes or branding.
+    #[must_use]
+    pub fn plain(title: impl Into<String>, return_to: String) -> Self {
+        Self {
+            title: title.into(),
+            passkeys: false,
+            password_reset: false,
+            email_link: false,
+            phone_code: false,
+            email_factors: false,
+            identity_providers: Vec::new(),
+            return_to,
+            accent_color: None,
+            logo: false,
+            favicon: false,
+            brand: Brand::default(),
+        }
+    }
+
+    /// Reads the deployment's logo and tab icon, which the page then shows.
+    ///
+    /// # Errors
+    ///
+    /// When a file can't be read, is too large, or isn't an image type the
+    /// page shows.
+    // r[impl oidc.provider.login-page.branding]
+    pub fn read_brand_files(
+        &mut self,
+        logo: Option<&str>,
+        favicon: Option<&str>,
+    ) -> Result<(), String> {
+        self.brand = Brand {
+            logo: logo
+                .map(|path| BrandFile::read("logo_file", path, &["svg", "png", "webp"]))
+                .transpose()?,
+            favicon: favicon
+                .map(|path| BrandFile::read("favicon_file", path, &["svg", "png", "ico"]))
+                .transpose()?,
+        };
+        self.logo = self.brand.logo.is_some();
+        self.favicon = self.brand.favicon.is_some();
+        Ok(())
     }
 
     /// Prepares `browser` for the page, when it is configured: the issuer's
@@ -95,6 +209,14 @@ impl LoginPage {
             tracing::warn!("serving a placeholder login page: this server was built without it");
         }
         let title = page.title.clone().unwrap_or_else(|| "Sign in".into());
+        if let Some(color) = &page.accent_color
+            && !is_hex_color(color)
+        {
+            return Err(format!(
+                "login_page.accent_color `{color}` must be a colour such as `#3b4ce0`"
+            ));
+        }
+
         let origin = origin(&tokens.issuer)
             .ok_or_else(|| format!("tokens.issuer `{}` is not an http(s) URL", tokens.issuer))?;
         let Some(settings) = browser.browser.as_mut() else {
@@ -131,13 +253,18 @@ impl LoginPage {
                 name: provider.name.clone().unwrap_or_else(|| provider.id.clone()),
             });
         }
-        Ok(Some(Self {
-            title,
+        let mut configured = Self {
             passkeys,
             password_reset: page.password_reset,
+            email_link: page.email_link,
+            phone_code: page.phone_code,
+            email_factors: page.email_factors,
             identity_providers,
-            return_to,
-        }))
+            accent_color: page.accent_color.clone(),
+            ..Self::plain(title, return_to)
+        };
+        configured.read_brand_files(page.logo_file.as_deref(), page.favicon_file.as_deref())?;
+        Ok(Some(configured))
     }
 }
 
@@ -153,6 +280,7 @@ pub fn routes() -> Router<AppState> {
         .route("/login", get(to_directory))
         .route("/login/", get(index))
         .route("/login/config.json", get(config))
+        .route("/login/brand/{name}", get(brand))
         .route("/login/{*path}", get(file))
         .layer(middleware::from_fn(headers))
 }
@@ -208,6 +336,33 @@ async fn config(State(state): State<AppState>) -> Response {
     }
 }
 
+/// `GET /login/brand/logo` and `/login/brand/favicon`: the deployment's
+/// own files, when configured. They may change with the configuration, so
+/// they are revalidated rather than cached for long.
+// r[impl oidc.provider.login-page.branding]
+async fn brand(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let brand = state.auth.login_page.as_ref().map(|page| &page.brand);
+    let file = match name.as_str() {
+        "logo" => brand.and_then(|brand| brand.logo.as_ref()),
+        "favicon" => brand.and_then(|brand| brand.favicon.as_ref()),
+        _ => None,
+    };
+    match file {
+        Some(file) => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static(file.content_type),
+                ),
+                (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            ],
+            file.bytes.clone(),
+        )
+            .into_response(),
+        None => not_found(),
+    }
+}
+
 fn serve(asset: &'static Asset, immutable: bool) -> Response {
     let cache = if immutable {
         "public, max-age=31536000, immutable"
@@ -240,6 +395,7 @@ fn content_type(path: &str) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
+        Some("webp") => "image/webp",
         Some("woff2") => "font/woff2",
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
@@ -308,6 +464,25 @@ mod tests {
             LoginPage::url("https://id.example/"),
             "https://id.example/login/"
         );
+    }
+
+    #[test]
+    fn accent_colours_are_hex() {
+        assert!(is_hex_color("#3b4ce0"));
+        assert!(is_hex_color("#ABCDEF"));
+        assert!(!is_hex_color("3b4ce0"));
+        assert!(!is_hex_color("#3b4ce"));
+        assert!(!is_hex_color("#3b4ce0;"));
+        assert!(!is_hex_color("red"));
+    }
+
+    // r[verify oidc.provider.login-page.branding]
+    #[test]
+    fn brand_files_must_be_images_the_page_shows() {
+        let error = BrandFile::read("logo_file", "logo.gif", &["svg", "png", "webp"]).unwrap_err();
+        assert!(error.contains("must be a svg, png, webp file"), "{error}");
+        let error = BrandFile::read("logo_file", "/nonexistent/logo.svg", &["svg"]).unwrap_err();
+        assert!(error.contains("can't be read"), "{error}");
     }
 
     #[test]

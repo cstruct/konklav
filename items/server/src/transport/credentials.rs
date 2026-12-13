@@ -61,7 +61,7 @@ fn secret_key_slot(slot: &SecretSlotData) -> api::SecretKeySlot {
     }
 }
 
-fn credential_kind(kind: CredentialKind) -> api::CredentialKind {
+pub(crate) fn credential_kind(kind: CredentialKind) -> api::CredentialKind {
     match kind {
         CredentialKind::Password => api::CredentialKind::Password,
         CredentialKind::SecretKey => api::CredentialKind::SecretKey,

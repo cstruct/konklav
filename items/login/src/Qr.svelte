@@ -3,6 +3,7 @@
   // of typing the key. Dark on light whatever the page's theme, since some
   // scanners can't read an inverted code.
 
+  import { t } from "./lib/i18n";
   import { encodeQr, qrPath } from "./lib/qr";
 
   interface Props {
@@ -24,7 +25,7 @@
   viewBox="0 0 {size} {size}"
   shape-rendering="crispEdges"
   role="img"
-  aria-label="QR code to scan with an authenticator app"
+  aria-label={t("totp.qr")}
 >
   <rect width={size} height={size} fill="#fff" />
   <path d={path} fill="#000" />

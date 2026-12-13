@@ -284,6 +284,78 @@ factor only with a code from it. When the session authenticated too long ago to 
 factors (`authn.mfa.management`), the page MUST ask the person to prove
 their password or a passkey again (step-up) first.
 
+r[oidc.provider.login-page.password-change]
+A person signed in on the login page without a login request MUST be able
+to change their password by giving the current one and typing the new one
+twice. Once it is changed, the page MUST say that they were signed out
+everywhere else, since a password change ends the subject's other
+sessions.
+
+r[oidc.provider.login-page.sign-out-others]
+A person signed in on the login page without a login request MUST be able
+to end every other session of theirs (`session.sign-out-others`), keeping
+the page's own, after confirming it.
+
+r[oidc.provider.login-page.errors]
+The login page MUST describe a failed call by its error code
+(`platform.error.typed-codes`), never by the error's `message`, which may
+change between releases. When Konklav answers `RATE_LIMITED` with
+`Retry-After` (`platform.error.retry-after`), the page MUST show how long
+until the person can try again, and MUST NOT offer to retry before then.
+
+r[oidc.provider.login-page.passkey-autofill]
+Where the deployment configures passkeys and the browser supports
+conditional mediation, the login page's sign-in form MUST offer the
+person's passkeys in the browser's autofill of the email field, and MUST
+cancel that request before starting any other sign-in. It MUST start a new
+request before the old one's ceremony expires, so a passkey chosen later
+still signs in.
+
+r[oidc.provider.login-page.passkeys]
+Where the deployment configures passkeys, a person signed in on the login
+page without a login request MUST be able to register a passkey under a
+name, see their passkeys with when each was last used, and remove one
+after confirming it. Registering and removing MUST ask the person to prove
+their password or a passkey again first when the session authenticated too
+long ago (`authn.passkey.management`).
+
+r[oidc.provider.login-page.factors]
+A person signed in on the login page without a login request MUST be able
+to see their MFA factors and remove one after confirming it, proving their
+password or a passkey again first when the session authenticated too long
+ago (`authn.mfa.management`). When the deployment configures it, the page
+MUST offer to set up an email-code factor, activating it only with the
+code sent to its address; without the configuration it MUST NOT.
+
+r[oidc.provider.login-page.provider-link]
+When signing in through an identity provider fails because its account
+isn't linked to anyone, the login page MUST offer to sign in another way
+and then link that provider's account to the person signed in
+(`federation.linking`), going on with any login request afterwards. A person
+signed in without a login request MUST be able to link any configured
+identity provider they haven't linked yet.
+
+r[oidc.provider.login-page.passwordless]
+When the deployment configures them, the login page MUST offer sign-in
+with an emailed link and with a code sent by SMS, giving the same answer
+whatever the address or number, so it reveals nothing about which
+accounts exist. Opened with an emailed link (`#email-link=<token>`), it
+MUST sign the person in with it. Without the configuration it MUST NOT
+offer them.
+
+r[oidc.provider.login-page.languages]
+The login page MUST show its text in the first of the browser's preferred
+languages that it has, English otherwise, and MUST mark its document with
+that language.
+
+r[oidc.provider.login-page.branding]
+A deployment MAY give the login page a logo, a tab icon and an accent
+colour. The server MUST read the logo and icon at startup, refuse to
+start when one can't be read, is too large or isn't an image type the page
+shows, and serve them under `/login/brand/` with the page's headers
+(`oidc.provider.login-page.headers`). The page MUST apply them without
+inline styles or scripts.
+
 r[oidc.provider.login-page.mfa-setup]
 When signing in or signing up leaves a partial session whose subject has no
 active MFA factor, and the credential awaits MFA setup (`authn.mfa.setup`),

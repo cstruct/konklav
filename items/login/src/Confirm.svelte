@@ -2,6 +2,8 @@
   // Asks before a native app on this computer, such as the operator CLI,
   // gets a session of its own (`r[session.native-handoff.confirm]`).
 
+  import { t } from "./lib/i18n";
+
   interface Props {
     title: string;
     app: string;
@@ -14,12 +16,9 @@
 </script>
 
 <h1>{title}</h1>
-<p>Sign in to <strong>{app}</strong> on this computer?</p>
-<p class="muted">
-  It gets a session of its own that can do anything you can, until it signs out or the session ends.
-  Signing out here doesn't end it. Only continue if you just started this sign-in yourself.
-</p>
+<p>{t("confirm.ask", { app })}</p>
+<p class="muted">{t("confirm.explain")}</p>
 <div class="stack">
-  <button type="button" disabled={busy} onclick={onAllow}>Sign in to {app}</button>
-  <button type="button" class="secondary" disabled={busy} onclick={onCancel}>Cancel</button>
+  <button type="button" disabled={busy} onclick={onAllow}>{t("confirm.allow", { app })}</button>
+  <button type="button" class="secondary" disabled={busy} onclick={onCancel}>{t("common.cancel")}</button>
 </div>

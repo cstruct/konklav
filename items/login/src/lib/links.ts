@@ -1,11 +1,15 @@
 // Links the page handles besides login requests: a password reset link
-// (`#reset=<token>`) and an invite link (`#invite=<token>`). Their tokens
+// (`#reset=<token>`), an invite link (`#invite=<token>`) and a sign-in
+// link (`#email-link=<token>`). Their tokens
 // travel in the fragment, which browsers never send to a server, so they
 // stay out of access logs, and the page drops them from the address as
 // soon as it has read them.
 
 /** What the address's fragment asks the page to do. */
-export type Link = { kind: "reset"; token: string } | { kind: "invite"; token: string };
+export type Link =
+  | { kind: "reset"; token: string }
+  | { kind: "invite"; token: string }
+  | { kind: "email-link"; token: string };
 
 /**
  * A challenge token as Konklav makes them, `<challenge id>.<secret>`: a
@@ -17,7 +21,7 @@ const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A
 // r[impl oidc.provider.login-page.link-tokens]
 export function linkFrom(hash: string): Link | null {
   const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
-  for (const kind of ["reset", "invite"] as const) {
+  for (const kind of ["reset", "invite", "email-link"] as const) {
     const token = params.get(kind);
     if (token !== null) return TOKEN.test(token) ? { kind, token } : null;
   }
@@ -55,6 +59,33 @@ export function recallInvite(): string | null {
     const token = sessionStorage.getItem(INVITE_KEY);
     sessionStorage.removeItem(INVITE_KEY);
     return token && TOKEN.test(token) ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+const LINK_PROVIDER_KEY = "konklav-login:link-provider";
+
+/**
+ * Keeps the identity provider a sign-in went to in this tab, so that if it
+ * comes back with `account_not_linked`, the page can offer to link it
+ * (`r[oidc.provider.login-page.provider-link]`).
+ */
+export function rememberProvider(provider: string | null): void {
+  try {
+    if (provider) sessionStorage.setItem(LINK_PROVIDER_KEY, provider);
+    else sessionStorage.removeItem(LINK_PROVIDER_KEY);
+  } catch {
+    // Storage disabled: the person links the provider from their account.
+  }
+}
+
+/** The provider kept by `rememberProvider`, removed as it is read. */
+export function recallProvider(): string | null {
+  try {
+    const provider = sessionStorage.getItem(LINK_PROVIDER_KEY);
+    sessionStorage.removeItem(LINK_PROVIDER_KEY);
+    return provider;
   } catch {
     return null;
   }

@@ -1,5 +1,7 @@
 // The page's decisions, kept apart from the DOM so they can be tested.
 
+import { KonklavError } from "./api";
+import { t } from "./i18n";
 import { isNative, prompts, type LoginRequest } from "./login-request";
 
 /** What the page does once it knows the request and whether someone is signed in. */
@@ -49,33 +51,103 @@ export function tenantToEnter(request: LoginRequest | null, currentTenant: strin
   return wanted && wanted !== currentTenant ? wanted : null;
 }
 
+/**
+ * A sentence for Konklav's error `code` (with the response's `status` for
+ * codes the page doesn't know). Codes are stable; Konklav's `message` may
+ * change between releases, so the page never shows it.
+ */
+// r[impl oidc.provider.login-page.errors]
+export function codeText(code: string | undefined, status: number): string {
+  switch (code) {
+    case "INVALID_REQUEST":
+      return t("error.invalidRequest");
+    case "UNAUTHENTICATED":
+    case "SESSION_ENDED":
+      return t("error.sessionEnded");
+    case "INVALID_CREDENTIALS":
+      return t("error.invalidCredentials");
+    case "FORBIDDEN":
+      return t("error.forbidden");
+    case "NOT_FOUND":
+      return t("error.notFound");
+    case "CONFLICT":
+      return t("error.conflict");
+    case "SUBJECT_ERASED":
+      return t("error.erased");
+    case "RATE_LIMITED":
+      // The page counts the wait down beside this (`limit.svelte.ts`).
+      return t("error.rateLimited");
+    case "OVERLOADED":
+      return t("error.overloaded");
+    case "INTERNAL":
+      return t("error.internal");
+    case "SIGNING_KEY_UNAVAILABLE":
+    case "CLAIMS_HOOK_UNAVAILABLE":
+    case "DATABASE_UNAVAILABLE":
+    case "MIGRATIONS_PENDING":
+      return t("error.unavailable");
+    default:
+      // New codes may be added: go by the status, as Konklav advises.
+      if (status >= 500) return t("error.unavailable");
+      return t("error.unknown", { code: code ?? status });
+  }
+}
+
+/** A sentence for anything a page action threw. */
+export function errorText(error: unknown): string {
+  if (error instanceof KonklavError) return codeText(error.code, error.status);
+  // WebAuthn's refusals, such as a passkey this site can't use.
+  if (typeof DOMException !== "undefined" && error instanceof DOMException) return t("error.passkeyRefused");
+  // What `fetch` throws when it gets no answer at all.
+  if (error instanceof TypeError) return t("error.network");
+  // The page's own errors are written for people already.
+  if (error instanceof Error) return error.message;
+  return t("error.generic");
+}
+
 /** A message for a failed sign-in, by Konklav's error code. */
 export function signInError(code: string | undefined, fallback: string): string {
+  return code === "INVALID_CREDENTIALS" ? t("error.signIn") : fallback;
+}
+
+/** A message for a failed password change, by Konklav's error code. */
+// r[impl oidc.provider.login-page.password-change]
+export function passwordChangeError(code: string | undefined, fallback: string): string {
   switch (code) {
     case "INVALID_CREDENTIALS":
-      return "That email address and password don't match.";
-    case "RATE_LIMITED":
-      return "Too many attempts. Wait a while and try again.";
-    case "OVERLOADED":
-      return "Sign-in is busy right now. Try again in a moment.";
+      return t("error.currentPassword");
+    case "INVALID_REQUEST":
+      return t("error.passwordRefused", { count: MIN_PASSWORD_LENGTH });
     default:
       return fallback;
   }
+}
+
+/** A message for a failed sign-in with an emailed link. */
+// r[impl oidc.provider.login-page.passwordless]
+export function emailLinkError(code: string | undefined, fallback: string): string {
+  return code === "INVALID_CREDENTIALS" ? t("error.linkUsed") : fallback;
+}
+
+/** A message for a failed sign-in with a code sent by SMS. */
+// r[impl oidc.provider.login-page.passwordless]
+export function phoneCodeError(code: string | undefined, fallback: string): string {
+  return code === "INVALID_CREDENTIALS" ? t("error.phoneCode") : fallback;
 }
 
 /** A message for `?error=…` after an identity provider sent the browser back. */
 export function federationError(error: string): string {
   switch (error) {
     case "account_not_linked":
-      return "That account isn't linked to anyone here.";
+      return t("error.providerNotLinked");
     case "account_linked_elsewhere":
-      return "That account is linked to someone else.";
+      return t("error.providerLinkedElsewhere");
     case "requirements_not_met":
-      return "The identity provider's sign-in wasn't strong enough. Try again.";
+      return t("error.providerWeak");
     case "provider_error":
-      return "The identity provider refused the sign-in.";
+      return t("error.providerRefused");
     default:
-      return `The identity provider sign-in failed (${error}).`;
+      return t("error.providerFailed");
   }
 }
 
@@ -158,13 +230,9 @@ export function inviteStep(preview: InvitePreview | null, signedIn: boolean): In
 export function inviteError(code: string | undefined, signingUp: boolean, fallback: string): string {
   switch (code) {
     case "CONFLICT":
-      return signingUp
-        ? "There's already an account with that email address. Sign in instead."
-        : "You're already a member there through another invite.";
+      return signingUp ? t("error.inviteSignUpConflict") : t("error.inviteMember");
     case "INVALID_CREDENTIALS":
-      return signingUp
-        ? "This invite has expired or was already used."
-        : "That password isn't right, or this invite has expired or was already used.";
+      return signingUp ? t("error.inviteSignUpUsed") : t("error.invitePassword");
     default:
       return signInError(code, fallback);
   }
@@ -174,9 +242,9 @@ export function inviteError(code: string | undefined, signingUp: boolean, fallba
 export function resetError(code: string | undefined, fallback: string): string {
   switch (code) {
     case "INVALID_CREDENTIALS":
-      return "This reset link has expired or was already used. Ask for a new one.";
+      return t("error.resetUsed");
     case "INVALID_REQUEST":
-      return fallback;
+      return t("error.passwordRefused", { count: MIN_PASSWORD_LENGTH });
     default:
       return signInError(code, fallback);
   }
@@ -190,10 +258,21 @@ export const MIN_PASSWORD_LENGTH = 8;
  * not typed the same twice. `null` when it can.
  */
 export function newPasswordProblem(password: string, repeated: string): string | null {
-  if ([...password].length < MIN_PASSWORD_LENGTH)
-    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
-  if (password !== repeated) return "The passwords don't match.";
+  if ([...password].length < MIN_PASSWORD_LENGTH) return t("error.passwordTooShort", { count: MIN_PASSWORD_LENGTH });
+  if (password !== repeated) return t("error.passwordsDiffer");
   return null;
+}
+
+/**
+ * What to tell the person about a new password as they type it: whether
+ * it is long enough yet, and whether the repeat differs (only once they
+ * have started typing it).
+ */
+export function passwordFeedback(password: string, repeated: string): { longEnough: boolean; mismatch: boolean } {
+  return {
+    longEnough: [...password].length >= MIN_PASSWORD_LENGTH,
+    mismatch: repeated.length > 0 && password !== repeated && !password.startsWith(repeated),
+  };
 }
 
 /**
@@ -219,6 +298,14 @@ export function needsStepUp(authTime: number | undefined, now: number): boolean 
 // r[impl oidc.provider.login-page.mfa-setup]
 export function setsUpFactor(activeFactors: number): boolean {
   return activeFactors === 0;
+}
+
+/**
+ * A phone number as Konklav keeps them (E.164): what was typed without the
+ * spaces, dashes, dots and brackets people write numbers with.
+ */
+export function normalizePhone(typed: string): string {
+  return typed.replace(/[\s().-]/g, "");
 }
 
 /** A TOTP seed in groups of four, easier to type. */
