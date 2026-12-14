@@ -75,6 +75,30 @@ Surfaces given the same address share one listener.
 | `max_body_bytes` | integer | 2097152 | The largest request body. |
 | `max_concurrent_requests` | integer | 1024 | Requests served at once per listener; more are refused with `OVERLOADED`. |
 
+### `rate_limits` (optional)
+
+Login rate limits. Each is a list of `{window_seconds, limit}` windows, all
+of which apply; a limit left out keeps its default windows, and one given
+replaces them. [Errors](errors.md#login-rate-limits) lists the defaults.
+Windows run from 1 second to 30 days, and limits are at least 1; `serve`
+and `check-config` refuse anything else, and a limit with no windows.
+Login attempts and challenges are kept as long as the longest window that
+counts them.
+
+| Setting | Type | Default | Meaning |
+|---|---|---|---|
+| `identifier` | list of windows | 30 per 10 minutes, 60 per hour, 120 per day | Failed sign-ins per login identifier and credential kind. |
+| `address` | list of windows | 100 per 10 minutes, 1000 per day | Failed sign-ins and invite-token checks per client address. |
+| `codes_sent` | list of windows | 5 per 10 minutes, 20 per day | Codes and links sent per recipient and purpose. |
+| `totp_failures` | list of windows | 5 per 10 minutes, 20 per day | Wrong TOTP codes per factor. |
+| `passkey_login_starts` | list of windows | 300 per 10 minutes, 5000 per day | Passkey logins started per client address. |
+
+```styx
+rate_limits {
+    identifier ({window_seconds 600, limit 10} {window_seconds 86400, limit 50})
+}
+```
+
 ### `database`
 
 | Setting | Type | Default | Meaning |
@@ -123,7 +147,7 @@ nothing.
 | `access_ttl_seconds` | integer | 900 | Access-token lifetime. |
 | `session_lifetime_seconds` | integer | 2592000 (30 days) | Absolute session lifetime; refreshing never extends it. |
 | `signing_key_file` | path | required | PKCS#8 PEM file with the Ed25519 key that signs new access tokens. |
-| `published_key_files` | list of paths | empty | More PEM files whose public keys are published in JWKS without signing, such as the next key ahead of a rotation. |
+| `published_key_files` | list of paths | empty | More Ed25519 keys published in JWKS without signing, such as the next key ahead of a rotation. Each file is a PEM public key (SPKI) or PKCS#8 private key; the public key is enough. See [rotating signing keys](../guides/key-rotation.md). |
 | `dpop_urls` | list of URLs | see meaning | Base URLs clients address the surfaces at, which a DPoP proof's `htu` must start with. Defaults to the issuer and each `browser.allowed_origins`, with and without the console's `/control` prefix. List every prefix a reverse proxy mounts a surface under, and a control plane on its own base URL. |
 
 ### `oidc_provider` (optional)
@@ -135,6 +159,7 @@ Konklav as an OpenID provider. Without it, `/v1/oauth2/*` and discovery answer
 |---|---|---|---|
 | `id_token_key_file` | path | required | PKCS#8 PEM file with the P-256 key that signs `ES256` ID tokens. |
 | `rsa_key_file` | path | none | PKCS#8 PEM file with an RSA key of at least 2048 bits for `RS256` ID tokens. Clients can't be registered for RS256 without it. |
+| `published_key_files` | list of paths | empty | More P-256 or RSA keys published in JWKS without signing ID tokens: the next key ahead of a rotation, or the previous one after it. Each file is a PEM public key (SPKI) or PKCS#8 private key; the public key is enough. See [rotating signing keys](../guides/key-rotation.md). |
 | `login_url` | URL | the login page | Where authorization requests send people to sign in, unless the client registered its own. Required unless `login_page` is on. |
 | `jwks_uri` | URL | `{issuer}/.well-known/jwks.json` | |
 | `dpop_max_age_seconds` | integer | 60 | How old a DPoP proof may be. |
@@ -330,6 +355,7 @@ These go in the secrets file:
 - `control.bootstrap_token`
 - `mfa.totp_keys`
 
-Key files named by `tokens.signing_key_file`, `tokens.published_key_files`,
+Key files named by `tokens.signing_key_file`,
 `oidc_provider.id_token_key_file` and `oidc_provider.rsa_key_file` are read
-from disk; keep them as private as the secrets file.
+from disk; keep them as private as the secrets file. Files named by the
+`published_key_files` settings can hold public keys only.

@@ -915,3 +915,68 @@ fn the_login_page_needs_browser_sign_in() {
         );
     }
 }
+
+// r[verify authn.login.rate-limit.config]
+#[test]
+fn rate_limits_replace_the_defaults_they_name_and_are_checked() {
+    use konklav_server::rate_limits::{RateLimits, Window};
+
+    let files = Files::new("rate-limits");
+    let (listen, ..) = load(
+        &files.write("c.styx", CONFIG),
+        &files.write("s.styx", SECRETS),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(listen.rate_limits().unwrap(), RateLimits::default());
+
+    let (listen, .., feed, _) = load(
+        &files.write(
+            "c.styx",
+            &format!(
+                "{CONFIG}rate_limits {{\n    identifier ({{window_seconds 60, limit 3}} \
+                 {{window_seconds 259200, limit 10}})\n}}\n"
+            ),
+        ),
+        &files.write("s.styx", SECRETS),
+        &[],
+    )
+    .unwrap();
+    let limits = listen.rate_limits().unwrap();
+    assert_eq!(
+        limits.identifier,
+        vec![Window::new(60, 3), Window::new(259_200, 10)]
+    );
+    assert_eq!(
+        limits.address,
+        RateLimits::default().address,
+        "default applies"
+    );
+    // Login attempts are kept as long as the longest window counts them.
+    assert_eq!(feed.sweeper(&limits).attempts, chrono::Duration::days(3));
+
+    let (listen, ..) = load(
+        &files.write(
+            "c.styx",
+            &format!(
+                "{CONFIG}rate_limits {{\n    address ()\n    totp_failures ({{window_seconds 0, limit 0}})\n}}\n"
+            ),
+        ),
+        &files.write("s.styx", SECRETS),
+        &[],
+    )
+    .unwrap();
+    let error = listen.rate_limits().unwrap_err();
+    assert!(
+        error.contains("rate_limits.address: needs at least one window"),
+        "{error}"
+    );
+    assert!(
+        error.contains("rate_limits.totp_failures: window_seconds"),
+        "{error}"
+    );
+    assert!(
+        error.contains("rate_limits.totp_failures: limit"),
+        "{error}"
+    );
+}

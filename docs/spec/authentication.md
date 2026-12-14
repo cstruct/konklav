@@ -47,6 +47,15 @@ a code sent for a phone-code login. An IPv6 client address MUST be counted
 by its /64 prefix, and an IPv4-mapped IPv6 address as the IPv4 address it
 maps, so one source can't spread its attempts over the addresses it holds.
 
+r[authn.login.rate-limit.config]
+The windows and counts of the login rate limits (`authn.login.rate-limit`,
+`authn.mfa.attempts`, `authn.passkey.login-start-limit` and
+`challenge.send-limit`) MUST be configurable, each defaulting to the values
+in the reference documentation. Konklav MUST refuse to start with a limit
+that has no window, a window shorter than a second or longer than 30 days,
+or a count below one. Rows a limit counts MUST be kept for as long as its
+longest window.
+
 r[authn.login.hashing-bound]
 Password and secret-key hashing MUST run with bounded concurrency, so a
 burst of login attempts queues instead of exhausting CPU. The queue MUST

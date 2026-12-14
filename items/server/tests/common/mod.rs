@@ -86,6 +86,7 @@ pub fn auth_context(signer: Signer) -> AuthContext {
         metadata_limit: konklav_server::metadata::DEFAULT_LIMIT,
         dpop_urls: Vec::new(),
         audit_events: false,
+        rate_limits: konklav_server::rate_limits::RateLimits::default(),
     }
 }
 
@@ -126,6 +127,18 @@ impl TestApp {
             state,
             router,
         }
+    }
+
+    /// Serves the same database with other authentication settings, as a
+    /// restart with changed configuration would.
+    pub fn restart_with(&mut self, configure: impl FnOnce(&mut AuthContext)) {
+        let mut auth = auth_context(Signer::new(SigningKey::from_bytes(&[1; 32])));
+        configure(&mut auth);
+        self.state = AppState {
+            auth: Arc::new(auth),
+            ..self.state.clone()
+        };
+        self.router = surface::router(&Surface::ALL, self.state.clone());
     }
 
     /// An app also served over TCP, with its address as the issuer, so other

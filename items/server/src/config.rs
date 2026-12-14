@@ -51,6 +51,59 @@ config_tree! {
             #[facet(default = 1024)]
             pub max_concurrent_requests: u32,
         }>,
+        // r[impl authn.login.rate-limit.config]
+        /// Login rate limits, each a list of windows that all apply. A
+        /// limit left out keeps its default; one given replaces the default
+        /// windows. A section of its own, loaded with `listen`.
+        pub rate_limits: Option<pub struct RateLimitsConfig {
+            /// Failed sign-ins per login identifier and credential kind.
+            pub identifier: Option<Vec<pub struct RateWindow {
+                pub window_seconds: u32,
+                pub limit: u32,
+            }>>,
+            /// Failed sign-ins and invite-token checks per client address.
+            pub address: Option<Vec<RateWindow>>,
+            /// Codes and links sent per recipient and purpose.
+            pub codes_sent: Option<Vec<RateWindow>>,
+            /// Failed TOTP codes per factor.
+            pub totp_failures: Option<Vec<RateWindow>>,
+            /// Passkey logins started per client address.
+            pub passkey_login_starts: Option<Vec<RateWindow>>,
+        }>,
+    }
+}
+
+impl ListenConfig {
+    /// The login rate limits, defaults filled in, or every problem with
+    /// the configured ones.
+    // r[impl authn.login.rate-limit.config]
+    pub fn rate_limits(&self) -> Result<crate::rate_limits::RateLimits, String> {
+        use crate::rate_limits::{RateLimits, Window};
+        let mut limits = RateLimits::default();
+        if let Some(configured) = &self.rate_limits {
+            let windows = |configured: &[RateWindow]| {
+                configured
+                    .iter()
+                    .map(|w| Window::new(i64::from(w.window_seconds), i64::from(w.limit)))
+                    .collect::<Vec<_>>()
+            };
+            for (limit, configured) in [
+                (&mut limits.identifier, &configured.identifier),
+                (&mut limits.address, &configured.address),
+                (&mut limits.codes_sent, &configured.codes_sent),
+                (&mut limits.totp_failures, &configured.totp_failures),
+                (
+                    &mut limits.passkey_login_starts,
+                    &configured.passkey_login_starts,
+                ),
+            ] {
+                if let Some(configured) = configured {
+                    *limit = windows(configured);
+                }
+            }
+        }
+        limits.check()?;
+        Ok(limits)
     }
 }
 
@@ -284,6 +337,12 @@ config_tree! {
             /// offer RS256; without this key, clients can't be registered
             /// for it.
             pub rsa_key_file: Option<String>,
+            /// More PEM files, P-256 or RSA, whose public keys are published
+            /// in JWKS without signing ID tokens: the next key ahead of a
+            /// rotation, or the previous one until the ID tokens it signed
+            /// have expired. A public key (SPKI) is enough.
+            #[facet(default)]
+            pub published_key_files: Vec<String>,
             /// How old a DPoP proof may be, in seconds.
             #[facet(default = 60)]
             pub dpop_max_age_seconds: u32,
@@ -675,9 +734,10 @@ impl FeedConfig {
             .map(|history| chrono::Duration::days(i64::from(history.retention_days.max(1))))
     }
 
-    /// What the sweeper keeps, with the change feed's retention.
+    /// What the sweeper keeps, with the change feed's retention; login
+    /// attempts and challenges as long as `limits` count them.
     #[must_use]
-    pub fn sweeper(&self) -> crate::sweeper::Settings {
+    pub fn sweeper(&self, limits: &crate::rate_limits::RateLimits) -> crate::sweeper::Settings {
         let retention = self.retention.as_ref();
         crate::sweeper::Settings {
             sessions: chrono::Duration::days(i64::from(retention.map_or(30, |r| r.sessions_days))),
@@ -689,6 +749,8 @@ impl FeedConfig {
             audit: chrono::Duration::days(i64::from(
                 retention.map_or(365, |r| r.audit_days).max(1),
             )),
+            challenges: limits.challenge_window(),
+            attempts: limits.attempt_window(),
         }
     }
 

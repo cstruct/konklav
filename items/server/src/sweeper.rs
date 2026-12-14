@@ -22,6 +22,12 @@ pub struct Settings {
     pub batch: i64,
     /// How long an audit record is kept.
     pub audit: chrono::Duration,
+    /// How long challenges are kept after they were created: the longest
+    /// window of the limits that count them.
+    pub challenges: chrono::Duration,
+    /// How long login attempts are kept: the longest window of the limits
+    /// that count them.
+    pub attempts: chrono::Duration,
 }
 
 /// What one sweep removed, by kind of row.
@@ -58,35 +64,6 @@ impl Swept {
             ("audit_record", self.audit_records),
         ]
     }
-}
-
-/// The longest window in any of `limits`, in seconds.
-fn longest(limits: &[&[(i64, i64)]]) -> chrono::Duration {
-    chrono::Duration::seconds(
-        limits
-            .iter()
-            .flat_map(|l| l.iter().map(|(window, _)| *window))
-            .max()
-            .unwrap_or(0),
-    )
-}
-
-/// How long challenges are kept after they were created: send limits count
-/// them over their windows.
-#[must_use]
-pub fn challenge_window() -> chrono::Duration {
-    longest(&[&crate::flows::SEND_LIMITS])
-}
-
-/// How long login attempts are kept: rate limits count them over their
-/// windows.
-#[must_use]
-pub fn attempt_window() -> chrono::Duration {
-    longest(&[
-        &crate::subject_api::RATE_LIMITS,
-        &crate::subject_api::ADDRESS_LIMITS,
-        &crate::flows::TOTP_LIMITS,
-    ])
 }
 
 /// Repeats a batched delete until it removes fewer than a batch, adding up
@@ -130,8 +107,8 @@ async fn sweep_locked(
     now: DateTime<Utc>,
 ) -> StoreResult<Swept> {
     let batch = settings.batch;
-    let challenges_before = now - challenge_window();
-    let attempts_before = now - attempt_window();
+    let challenges_before = now - settings.challenges;
+    let attempts_before = now - settings.attempts;
     let sessions_before = now - settings.sessions;
     Ok(Swept {
         delivery_material: drain!(batch, sweep::delivery_material(conn, now, batch)),

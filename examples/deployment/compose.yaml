@@ -57,6 +57,18 @@ services:
     # The image has no shell or curl to check itself with; /readyz on any
     # port says whether it is ready.
 
+  # Receives Konklav's metrics over OTLP and serves them for Prometheus at
+  # http://127.0.0.1:8889/metrics. Only with `--profile metrics`, and only
+  # once telemetry.metrics is enabled in config.styx.
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [metrics]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:8889:8889"
+
 secrets:
   db-password:
     file: ./secrets/db-password

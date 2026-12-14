@@ -30,6 +30,10 @@ telemetry {
         level info
         format json
     }
+    // Metrics for Prometheus, through the collector that
+    // `docker compose --profile metrics up -d` starts:
+    // otlp { endpoint "http://collector:4318" }
+    // metrics { enabled true }
 }
 
 tokens {

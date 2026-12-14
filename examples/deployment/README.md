@@ -9,6 +9,7 @@ Node.js, only Docker and OpenSSL.
 |---|---|
 | [`compose.yaml`](compose.yaml) | PostgreSQL 18 with `pg_jsonschema`, a one-off `migrate`, and `konklav` serving the three surfaces on `127.0.0.1:8080`–`8082` |
 | [`config.styx`](config.styx) | The server's configuration, with the lines to change for a real deployment marked `Deployment:` |
+| [`otel-collector.yaml`](otel-collector.yaml) | An OpenTelemetry Collector that serves Konklav's metrics for Prometheus, started with `--profile metrics` |
 | [`init.sh`](init.sh) | Makes `secrets/`: the token-signing and ID-token keys, the database password and the TOTP encryption key, all new and random |
 
 `secrets/` is ignored by git. Nothing secret is committed here, so none of it
@@ -62,6 +63,25 @@ From here, [your first relying system](../../docs/guides/first-integration.md)
 works the same against this deployment, with `audience example` in the
 relying client.
 
+### Metrics
+
+Konklav exports metrics over OTLP, not on a `/metrics` endpoint. To scrape
+them with Prometheus, run the collector in `otel-collector.yaml`, which
+receives them and serves them in Prometheus' format:
+
+1. Uncomment the two `otlp` and `metrics` lines in `config.styx`'s
+   `telemetry` section.
+2. Start everything with the `metrics` profile:
+
+   ```sh
+   docker compose --profile metrics up -d --wait
+   curl -s http://127.0.0.1:8889/metrics | grep konklav
+   ```
+
+Point Prometheus at port 8889. The [metrics guide](../../docs/guides/metrics.md)
+says what to watch, and the [metrics reference](../../docs/reference/metrics.md)
+lists every metric.
+
 ## Making it a real deployment
 
 Change the lines marked `Deployment:` in `config.styx`, and:
@@ -79,8 +99,8 @@ Change the lines marked `Deployment:` in `config.styx`, and:
   [changelog](../../CHANGELOG.md)'s Upgrading notes first.
 - **Secrets:** keep `secrets/` out of backups that others can read, and on
   Linux hand it to the container's user (`init.sh` says how). Rotate the
-  signing key with `tokens.published_key_files`, and TOTP keys by prepending
-  a new one to `mfa.totp_keys`.
+  signing keys as [rotating signing keys](../../docs/guides/key-rotation.md)
+  describes, and TOTP keys by prepending a new one to `mfa.totp_keys`.
 - **PostgreSQL:** any PostgreSQL 18 with `pg_jsonschema` works; point
   `database` at it and drop the `postgres` service.
 - **Features:** browser sign-in, the login page, the OpenID provider and

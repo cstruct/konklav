@@ -43,6 +43,7 @@ pub mod pacing;
 pub mod passkeys;
 mod passkeys_api;
 pub mod peering;
+pub mod rate_limits;
 mod registered_scopes_api;
 mod relying_api;
 pub mod serve;
@@ -115,6 +116,8 @@ pub struct AuthContext {
     pub dpop_urls: Vec<String>,
     /// Whether audit records also go on the change feed.
     pub audit_events: bool,
+    /// Login rate limits.
+    pub rate_limits: rate_limits::RateLimits,
 }
 
 #[derive(Clone, Debug)]
@@ -273,6 +276,7 @@ impl AuthContext {
             metadata_limit: control.metadata_limit(),
             dpop_urls: tokens.dpop_urls.clone(),
             audit_events: false,
+            rate_limits: rate_limits::RateLimits::default(),
         }
     }
 }

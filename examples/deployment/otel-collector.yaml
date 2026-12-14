@@ -1,0 +1,26 @@
+# An OpenTelemetry Collector that receives Konklav's metrics over OTLP and
+# serves them for Prometheus to scrape at :8889/metrics. Started by
+# `docker compose --profile metrics up -d`; see README.md.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+
+exporters:
+  prometheus:
+    # Each series gets `job` (Konklav's service.name) and `instance` labels;
+    # the other resource attributes are on the `target_info` series.
+    endpoint: 0.0.0.0:8889
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]

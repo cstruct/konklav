@@ -169,6 +169,45 @@ async fn one_address_cannot_try_many_identifiers() {
     );
 }
 
+// r[verify authn.login.rate-limit]
+// r[verify authn.login.rate-limit.config]
+#[tokio::test(flavor = "multi_thread")]
+async fn configured_limits_replace_the_defaults() {
+    use konklav_server::rate_limits::Window;
+
+    let app = TestApp::with_auth(|auth| {
+        auth.rate_limits.identifier = vec![Window::new(600, 3)];
+        auth.rate_limits.address = vec![Window::new(600, 5)];
+    })
+    .await;
+    app.human(EMAIL, PASSWORD).await;
+    for _ in 0..3 {
+        assert_eq!(
+            app.login(EMAIL, "wrong password").await.code(),
+            "INVALID_CREDENTIALS"
+        );
+    }
+    assert_eq!(app.login(EMAIL, PASSWORD).await.code(), "RATE_LIMITED");
+
+    let login = |n: usize| {
+        let app = &app;
+        async move {
+            app.send_from(
+                Some("203.0.113.9:1000".parse().unwrap()),
+                Method::POST,
+                "/v1/login/password",
+                &[],
+                Some(json!({"identifier": format!("user{n}@example.com"), "password": "x"})),
+            )
+            .await
+        }
+    };
+    for n in 0..5 {
+        assert_eq!(login(n).await.code(), "INVALID_CREDENTIALS");
+    }
+    assert_eq!(login(5).await.code(), "RATE_LIMITED");
+}
+
 // r[verify platform.server.client-address]
 #[tokio::test(flavor = "multi_thread")]
 async fn trusted_proxies_report_the_client_address() {

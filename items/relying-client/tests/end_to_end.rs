@@ -72,6 +72,7 @@ async fn server() -> Server {
             metadata_limit: konklav_server::metadata::DEFAULT_LIMIT,
             dpop_urls: Vec::new(),
             audit_events: false,
+            rate_limits: konklav_server::rate_limits::RateLimits::default(),
         }),
         feed: Arc::new(FeedHub::new(Duration::from_millis(100))),
     };

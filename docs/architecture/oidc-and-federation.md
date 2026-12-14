@@ -163,9 +163,12 @@ New pieces:
 - **ID tokens and the ES256 key**: many OIDC libraries can't verify EdDSA,
   so ID tokens default to ES256 with a P-256 key loaded from
   `id_token_key_file` and published in JWKS next to the Ed25519 keys. The
-  relying SDK ignores it. Access tokens stay EdDSA. Rotating the ES256 key
-  means replacing the file; publishing the next key ahead of a rotation, as
-  the Ed25519 keys allow, is not built yet.
+  relying SDK ignores it. Access tokens stay EdDSA. ID-token keys rotate
+  through `oidc_provider.published_key_files`, which publishes the next
+  key before it signs and the previous one after; unlike the Ed25519 keys,
+  they aren't recorded in the database, so the previous key stays
+  published only while that setting lists it (see
+  [rotating signing keys](../guides/key-rotation.md)).
 - **RS256**: OpenID Connect requires providers to offer RS256, and some
   relying parties accept nothing else. With `rsa_key_file` (an RSA key of
   at least 2048 bits), discovery lists RS256, JWKS publishes the key with
