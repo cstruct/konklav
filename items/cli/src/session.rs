@@ -212,6 +212,18 @@ impl Response {
     fn error(&self) -> Error {
         let body = serde_json::from_slice::<Value>(&self.body).unwrap_or(Value::Null);
         let field = |name: &str| body["error"][name].as_str().map(str::to_owned);
+        // Fields beyond the code and message, such as a failed batch's
+        // `operation`, say where the problem is.
+        let details = body["error"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| !matches!(name.as_str(), "code" | "message"))
+            .map(|(name, value)| match value {
+                Value::String(text) => format!("{name}: {text}"),
+                other => format!("{name}: {other}"),
+            })
+            .collect();
         Error::Api {
             status: self.status.as_u16(),
             code: field("code").unwrap_or_else(|| "error".into()),
@@ -221,7 +233,18 @@ impl Response {
                     .unwrap_or("request failed")
                     .into()
             }),
+            details,
         }
+    }
+
+    /// Whether a 401 refuses the token itself, rather than a password or
+    /// code the request carried.
+    fn is_session_refusal(&self) -> bool {
+        let body = serde_json::from_slice::<Value>(&self.body).unwrap_or(Value::Null);
+        matches!(
+            body["error"]["code"].as_str(),
+            None | Some("UNAUTHENTICATED" | "SESSION_ENDED")
+        )
     }
 
     fn is_proof_error(&self) -> bool {
@@ -276,6 +299,7 @@ impl PendingMfa {
             Some(&self.access_token),
             &proof,
             body,
+            None,
         )
         .await
     }
@@ -371,6 +395,7 @@ async fn send(
     access_token: Option<&str>,
     proof: &str,
     body: Option<Value>,
+    if_match: Option<&str>,
 ) -> Result<Response> {
     let mut request = http.request(method, url).header(
         "dpop",
@@ -378,6 +403,9 @@ async fn send(
     );
     if let Some(token) = access_token {
         request = request.header(header::AUTHORIZATION, format!("DPoP {token}"));
+    }
+    if let Some(etag) = if_match {
+        request = request.header(header::IF_MATCH, etag);
     }
     if let Some(body) = body {
         request = request.json(&body);
@@ -409,6 +437,7 @@ pub(crate) async fn start(
             None,
             &proof,
             Some(body.clone()),
+            None,
         )
         .await?;
         if !retried && response.is_proof_error() && dpop.learn_skew(&response.headers) {
@@ -563,6 +592,7 @@ impl Session {
                 None,
                 &proof,
                 Some(body.clone()),
+                None,
             )
             .await?;
             if !retried && response.is_proof_error() && self.dpop.learn_skew(&response.headers) {
@@ -593,13 +623,31 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// When Konklav can't be reached, or the session has ended.
+    /// When Konklav can't be reached, or the session has ended: a token
+    /// refused even after a refresh is [`Error::NotSignedIn`].
     pub async fn send(
         &mut self,
         method: Method,
         surface: Surface,
         path: &str,
         body: Option<Value>,
+    ) -> Result<Response> {
+        self.send_with(method, surface, path, body, None).await
+    }
+
+    /// [`Session::send`], with an `If-Match` header when `if_match` is
+    /// given.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Session::send`].
+    pub async fn send_with(
+        &mut self,
+        method: Method,
+        surface: Surface,
+        path: &str,
+        body: Option<Value>,
+        if_match: Option<&str>,
     ) -> Result<Response> {
         let url = self.context.url(surface, path)?;
         self.ensure_fresh(false).await?;
@@ -615,6 +663,7 @@ impl Session {
                 Some(&self.stored.access_token),
                 &proof,
                 body.clone(),
+                if_match,
             )
             .await?;
             if response.status != StatusCode::UNAUTHORIZED {
@@ -628,7 +677,15 @@ impl Session {
                 return Ok(response);
             }
             if refreshed {
-                return Ok(response);
+                if !response.is_session_refusal() {
+                    return Ok(response);
+                }
+                // A fresh token was refused too: the session has ended,
+                // which every command reports the same way.
+                return Err(Error::NotSignedIn(format!(
+                    "the session for profile {:?} has ended; run `konklav login`",
+                    self.context.name
+                )));
             }
             refreshed = true;
             self.ensure_fresh(true).await?;

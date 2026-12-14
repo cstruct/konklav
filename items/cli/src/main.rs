@@ -1,6 +1,5 @@
 //! `konklav`, the operator CLI.
 
-use std::io::{IsTerminal as _, Write as _};
 use std::process::ExitCode;
 
 mod commands;
@@ -20,9 +19,14 @@ struct Cli {
     /// The profile to use, instead of the default one.
     #[arg(long, global = true, env = "KONKLAV_PROFILE")]
     profile: Option<String>,
-    /// Print results as JSON, and nothing else, on standard output.
+    /// Print results as JSON, and nothing else, on standard output. Also
+    /// on with `KONKLAV_OUTPUT=json`.
     #[arg(long, global = true)]
     json: bool,
+    /// Answer yes to every confirmation, for scripts. Without a terminal,
+    /// a command that asks first fails unless this is given.
+    #[arg(long, short = 'y', global = true)]
+    yes: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -35,44 +39,102 @@ enum Command {
     Logout,
     /// Show who the session belongs to and what it may do.
     Whoami,
+    /// List, show, choose and delete profiles: the deployments this
+    /// computer signs in to.
+    #[command(subcommand)]
+    Profiles(commands::Profiles),
     /// Send a control-plane request, such as `konklav api GET /v1/tenants`.
     Api(ApiArgs),
-    /// List, show, create, suspend and activate tenants.
+    /// List, show, create, suspend, activate and edit tenants.
     #[command(subcommand)]
     Tenants(commands::Tenants),
-    /// List, show, create, disable and enable subjects.
+    /// List, show, create, end and edit tenants' memberships.
+    #[command(subcommand)]
+    Memberships(commands::Memberships),
+    /// List, show, create, disable, enable and erase subjects.
     #[command(subcommand)]
     Subjects(commands::Subjects),
+    /// List, add, revoke, replace and rotate subjects' credentials.
+    #[command(subcommand)]
+    Credentials(commands::Credentials),
     /// List, show, create and revoke invites.
     #[command(subcommand)]
     Invites(commands::Invites),
+    /// List, show, approve and deny requests for tenant access.
+    #[command(subcommand)]
+    AccessRequests(commands::AccessRequests),
     /// List, show, save and delete a tenant's roles.
     #[command(subcommand)]
     Roles(commands::Roles),
     /// List, add and remove role assignments.
     #[command(subcommand)]
     Assignments(commands::Assignments),
+    /// List, show and save role templates.
+    #[command(subcommand)]
+    Templates(commands::Templates),
+    /// Show and replace the action catalog.
+    #[command(subcommand)]
+    Catalog(commands::Catalog),
+    /// Show what a subject is entitled to, globally or in a tenant.
+    Entitlements(commands::Entitlements),
+    /// Explain why a subject may or may not do an action.
+    Explain(commands::Explain),
+    /// List, show, register, disable OIDC clients and issue their secrets.
+    #[command(subcommand)]
+    Clients(commands::Clients),
+    /// List and revoke the keys Konklav signs access tokens with.
+    #[command(subcommand)]
+    SigningKeys(commands::SigningKeys),
+    /// Merge-patch any object's metadata.
+    #[command(subcommand)]
+    Metadata(commands::Metadata),
     /// List, show and revoke sessions.
     #[command(subcommand)]
     Sessions(commands::Sessions),
     /// Read the audit log of control-plane changes.
     #[command(subcommand)]
     Audit(commands::Audit),
-    /// Explain why a subject may or may not do an action.
-    Explain(commands::Explain),
     /// Apply batches of writes.
     #[command(subcommand)]
     Batch(commands::Batches),
+    /// Print a shell completion script, such as `konklav completions zsh`.
+    Completions {
+        /// The shell.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+}
+
+impl Command {
+    /// Whether the command asks before it acts.
+    fn confirms(&self) -> bool {
+        match self {
+            Self::Profiles(c) => c.confirms(),
+            Self::Tenants(c) => c.confirms(),
+            Self::Memberships(c) => c.confirms(),
+            Self::Subjects(c) => c.confirms(),
+            Self::Credentials(c) => c.confirms(),
+            Self::Invites(c) => c.confirms(),
+            Self::AccessRequests(c) => c.confirms(),
+            Self::Roles(c) => c.confirms(),
+            Self::Assignments(c) => c.confirms(),
+            Self::Catalog(c) => c.confirms(),
+            Self::Clients(c) => c.confirms(),
+            Self::SigningKeys(c) => c.confirms(),
+            Self::Sessions(c) => c.confirms(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Args)]
 struct LoginArgs {
     /// The issuer, Konklav's public base URL. Saves the profile; needed the
     /// first time.
-    #[arg(long)]
+    #[arg(long, env = "KONKLAV_URL")]
     url: Option<String>,
     /// The control-plane surface's base URL, when it isn't the issuer.
-    #[arg(long)]
+    #[arg(long, env = "KONKLAV_CONTROL_URL")]
     control_url: Option<String>,
     /// Where to keep the key and tokens: keyring (the default) or file, a
     /// file readable only by you.
@@ -123,13 +185,46 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Whether `KONKLAV_OUTPUT` asks for JSON.
+fn json_from_environment() -> Result<bool> {
+    match std::env::var("KONKLAV_OUTPUT") {
+        Err(_) => Ok(false),
+        Ok(value) => match value.as_str() {
+            "json" => Ok(true),
+            "" | "table" => Ok(false),
+            other => Err(Error::usage(format!(
+                "KONKLAV_OUTPUT is json or table, not {other:?}"
+            ))),
+        },
+    }
+}
+
 async fn run(cli: Cli) -> Result<ExitCode> {
+    let opts = commands::Opts::new(cli.json || json_from_environment()?, cli.yes);
+    // A script that didn't say --yes fails before anything happens.
+    if cli.command.confirms() {
+        opts.can_confirm()?;
+    }
+    if let Command::Completions { shell } = cli.command {
+        let mut script = Vec::new();
+        clap_complete::generate(
+            shell,
+            &mut <Cli as clap::CommandFactory>::command(),
+            "konklav",
+            &mut script,
+        );
+        // A closed pipe, as with `| head`, is no failure.
+        std::io::Write::write_all(&mut std::io::stdout(), &script).ok();
+        return Ok(ExitCode::SUCCESS);
+    }
     let dir = profile::config_dir()?;
     if let Some(name) = &cli.profile {
         profile::check_name(name)?;
     }
+    let json = opts.json;
     match cli.command {
-        Command::Login(args) => login(&dir, cli.profile.as_deref(), cli.json, args).await,
+        Command::Login(args) => login(&dir, cli.profile.as_deref(), json, args).await,
+        Command::Profiles(c) => commands::profiles(&dir, cli.profile.as_deref(), opts, c).await,
         Command::Logout => {
             let session = Session::load(context(&dir, cli.profile.as_deref())?)?;
             let name = session.context().name.clone();
@@ -139,17 +234,15 @@ async fn run(cli: Cli) -> Result<ExitCode> {
                      tokens are deleted anyway"
                 );
             }
-            print(
-                cli.json,
-                &json!({"profile": name, "signed_out": true}),
-                || format!("Signed out of {name}."),
-            );
+            print(json, &json!({"profile": name, "signed_out": true}), || {
+                format!("Signed out of {name}.")
+            });
             Ok(ExitCode::SUCCESS)
         }
         Command::Whoami => {
             let mut session = Session::load(context(&dir, cli.profile.as_deref())?)?;
             let who = whoami(&mut session).await?;
-            print(cli.json, &who, || describe(&who));
+            print(json, &who, || describe(&who));
             Ok(ExitCode::SUCCESS)
         }
         Command::Api(args) => {
@@ -158,20 +251,32 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
         command => {
             let mut session = Session::load(context(&dir, cli.profile.as_deref())?)?;
-            let json = cli.json;
+            let s = &mut session;
             match command {
-                Command::Tenants(c) => commands::tenants(&mut session, json, c).await,
-                Command::Subjects(c) => commands::subjects(&mut session, json, c).await,
-                Command::Invites(c) => commands::invites(&mut session, json, c).await,
-                Command::Roles(c) => commands::roles(&mut session, json, c).await,
-                Command::Assignments(c) => commands::assignments(&mut session, json, c).await,
-                Command::Sessions(c) => commands::sessions(&mut session, json, c).await,
-                Command::Explain(c) => commands::explain(&mut session, json, c).await,
-                Command::Audit(c) => commands::audit(&mut session, json, c).await,
-                Command::Batch(c) => commands::batch(&mut session, json, c).await,
-                Command::Login(_) | Command::Logout | Command::Whoami | Command::Api(_) => {
-                    unreachable!("handled above")
-                }
+                Command::Tenants(c) => commands::tenants(s, opts, c).await,
+                Command::Memberships(c) => commands::memberships(s, opts, c).await,
+                Command::Subjects(c) => commands::subjects(s, opts, c).await,
+                Command::Credentials(c) => commands::credentials(s, opts, c).await,
+                Command::Invites(c) => commands::invites(s, opts, c).await,
+                Command::AccessRequests(c) => commands::access_requests(s, opts, c).await,
+                Command::Roles(c) => commands::roles(s, opts, c).await,
+                Command::Assignments(c) => commands::assignments(s, opts, c).await,
+                Command::Templates(c) => commands::templates(s, opts, c).await,
+                Command::Catalog(c) => commands::catalog(s, opts, c).await,
+                Command::Entitlements(c) => commands::entitlements(s, opts, c).await,
+                Command::Explain(c) => commands::explain(s, opts, c).await,
+                Command::Clients(c) => commands::clients(s, opts, c).await,
+                Command::SigningKeys(c) => commands::signing_keys(s, opts, c).await,
+                Command::Metadata(c) => commands::metadata(s, opts, c).await,
+                Command::Sessions(c) => commands::sessions(s, opts, c).await,
+                Command::Audit(c) => commands::audit(s, opts, c).await,
+                Command::Batch(c) => commands::batch(s, opts, c).await,
+                Command::Login(_)
+                | Command::Logout
+                | Command::Whoami
+                | Command::Api(_)
+                | Command::Profiles(_)
+                | Command::Completions { .. } => unreachable!("handled above"),
             }
         }
     }
@@ -245,18 +350,18 @@ async fn login(
     let mut session = if let Some(key_id) = &args.secret_key {
         let secret = match std::env::var("KONKLAV_SECRET_KEY") {
             Ok(secret) => secret,
-            Err(_) => read_line("Secret: ", true)?,
+            Err(_) => commands::read_line("Secret: ", true)?,
         };
         session::login_secret_key(context, key_id, &secret).await?
     } else if args.password {
         let identifier = match args.identifier {
             Some(identifier) => identifier,
-            None => read_line("Login identifier: ", false)?,
+            None => commands::read_line("Login identifier: ", false)?,
         };
         let password = if args.password_stdin {
-            first_line(&mut std::io::stdin().lock())?
+            commands::first_line(&mut std::io::stdin().lock())?
         } else {
-            read_line("Password: ", true)?
+            commands::read_line("Password: ", true)?
         };
         let mut login = session::login_password(context, &identifier, &password).await?;
         loop {
@@ -269,7 +374,7 @@ async fn login(
                         pending.send_code(factor.id).await?;
                         eprintln!("A code is on its way by email.");
                     }
-                    let code = read_line("Code: ", false)?;
+                    let code = commands::read_line("Code: ", false)?;
                     login = pending.complete(factor.id, &code).await?;
                 }
             }
@@ -319,7 +424,7 @@ fn choose_factor(factors: &[Factor]) -> Result<Factor> {
             for (i, factor) in many.iter().enumerate() {
                 eprintln!("  {}. {}", i + 1, factor.kind);
             }
-            let choice = read_line("Factor: ", false)?;
+            let choice = commands::read_line("Factor: ", false)?;
             choice
                 .trim()
                 .parse::<usize>()
@@ -329,32 +434,6 @@ fn choose_factor(factors: &[Factor]) -> Result<Factor> {
                 .ok_or_else(|| Error::usage(format!("no factor {choice:?}")))
         }
     }
-}
-
-/// Asks for one line on the terminal, without echo for secrets.
-fn read_line(prompt: &str, secret: bool) -> Result<String> {
-    let stdin = std::io::stdin();
-    if !stdin.is_terminal() {
-        return first_line(&mut stdin.lock());
-    }
-    if secret {
-        return rpassword::prompt_password(prompt).map_err(|e| Error::local(e.to_string()));
-    }
-    eprint!("{prompt}");
-    std::io::stderr().flush().ok();
-    first_line(&mut stdin.lock())
-}
-
-fn first_line(input: &mut impl std::io::BufRead) -> Result<String> {
-    let mut line = String::new();
-    input
-        .read_line(&mut line)
-        .map_err(|e| Error::local(e.to_string()))?;
-    let line = line.trim_end_matches(['\r', '\n']).to_owned();
-    if line.is_empty() {
-        return Err(Error::usage("nothing was entered"));
-    }
-    Ok(line)
 }
 
 async fn whoami(session: &mut Session) -> Result<Value> {

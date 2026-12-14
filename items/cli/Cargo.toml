@@ -16,6 +16,7 @@ path = "src/main.rs"
 base64.workspace = true
 chrono.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 dirs = "7.0.0"
 facet.workspace = true
 facet-styx.workspace = true

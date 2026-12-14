@@ -836,3 +836,302 @@ async fn the_cli_makes_invites_that_require_mfa_and_give_global_roles() {
     assert_eq!(changed.mfa_factors_required, 2);
     assert!(changed.mfa_setup_pending);
 }
+
+/// The calls behind the commands the operator CLI coverage added:
+/// memberships, credentials, access requests, entitlements, templates, the
+/// catalog, tenant edits, metadata, OIDC clients, signing keys, erasure,
+/// paging and tenant keys in filters.
+// r[verify item.cli.all-pages]
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn typed_commands_cover_the_rest_of_the_control_plane() {
+    use konklav_api::{
+        AccessRequestQuery, CatalogDocument, CreateCredential, CreateMembership, CreateSubject,
+        CreateTenant, EntitlementQuery, MembershipQuery, MembershipState, OidcClientDefinition,
+        PutTemplate, ReplacePassword, RevokeCredential, RotateSlot, SecretSlot, SlotExpiry,
+        SubjectKind, SubjectQuery, SubjectState,
+    };
+    use konklav_cli::control::Target;
+
+    let (app, base) = TestApp::serving(|_, _| {}).await;
+    operator(&app).await;
+    let store = Arc::new(MemoryStore::default());
+    let mut session = password_login(&base, &store).await;
+
+    // The catalog and templates.
+    let catalog: CatalogDocument = serde_json::from_value(json!({
+        "actions": [{"name": "docs:read"}],
+        "facts": [
+            {"key": "region", "target": "tenant", "type": "string"},
+            {"key": "seat", "target": "membership", "type": "integer"},
+        ],
+    }))
+    .unwrap();
+    let written = session.put_catalog(&catalog).await.unwrap();
+    assert_eq!(written.actions.len(), 1);
+    assert_eq!(
+        session.catalog().await.unwrap().actions[0].name,
+        "docs:read"
+    );
+    let template: PutTemplate = serde_json::from_value(json!({
+        "description": "Readers",
+        "policies": [{"action": "docs:read", "effect": "allow"}],
+    }))
+    .unwrap();
+    session.put_template("reader", &template).await.unwrap();
+    assert_eq!(
+        session.template("reader").await.unwrap().description,
+        "Readers"
+    );
+    assert!(
+        session
+            .templates()
+            .await
+            .unwrap()
+            .iter()
+            .any(|t| t.key == "reader")
+    );
+
+    // Tenant edits, with a key resolved where only ids are taken.
+    let tenant = session
+        .create_tenant(&CreateTenant {
+            parent: Some("root".into()),
+            key: None,
+            facts: json!({}),
+            templates: vec!["reader".into()],
+            metadata: json!({"team": "ops"}),
+        })
+        .await
+        .unwrap();
+    let id = tenant.id.to_string();
+    let keyed = session.set_tenant_key(&id, "acme").await.unwrap();
+    assert_eq!(keyed.key.as_deref(), Some("acme"));
+    let facts = session
+        .set_tenant_facts("acme", &json!({"region": "eu"}))
+        .await
+        .unwrap();
+    assert_eq!(facts.facts, json!({"region": "eu"}));
+    assert_eq!(session.tenant_id("acme").await.unwrap(), tenant.id);
+    assert_eq!(session.tenant_id(&id).await.unwrap(), tenant.id);
+
+    // Memberships, with assignments of the tenant's roles.
+    let person = app.human("ada@example.com", PASSWORD).await;
+    let membership = session
+        .create_membership(&CreateMembership {
+            subject: person.parse().unwrap(),
+            tenant: "acme".into(),
+            facts: json!({}),
+            metadata: json!({}),
+        })
+        .await
+        .unwrap();
+    let membership_id = membership.id.to_string();
+    let listed = session
+        .memberships("acme", &MembershipQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    session
+        .assign(
+            &Target::Membership(membership_id.clone()),
+            &konklav_api::AssignRole {
+                id: None,
+                role: "reader".into(),
+                scope: None,
+            },
+        )
+        .await
+        .unwrap();
+    let detail = session.membership(&membership_id).await.unwrap();
+    assert_eq!(detail.assignments.len(), 1);
+    let roles = session.roles("acme").await.unwrap();
+    assert!(
+        roles
+            .iter()
+            .any(|r| r.id == detail.assignments[0].role_id && r.key == "reader")
+    );
+    let entitlements = session
+        .entitlements(
+            &person,
+            &EntitlementQuery {
+                tenant: Some("acme".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(entitlements.tenant.contains("docs:read"));
+    session
+        .set_membership_facts(&membership_id, &json!({"seat": 1}))
+        .await
+        .unwrap();
+    let ended = session.end_membership(&membership_id).await.unwrap();
+    assert_eq!(ended.state, MembershipState::Ended);
+
+    // Credentials: a secret key's slots, and a password's replacement.
+    let service = session
+        .create_subject(&CreateSubject {
+            kind: SubjectKind::Service,
+            metadata: json!({}),
+        })
+        .await
+        .unwrap()
+        .id
+        .to_string();
+    let key = session
+        .create_credential(
+            &service,
+            &CreateCredential::SecretKey {
+                id: None,
+                expires_at: None,
+                metadata: json!({}),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(key.secret_keys.is_some());
+    let key_id = key.credential.id.to_string();
+    let rotated = session
+        .rotate_slot(&key_id, SecretSlot::B, &RotateSlot::default())
+        .await
+        .unwrap();
+    assert_eq!(rotated.slot, SecretSlot::B);
+    let at = chrono::Utc::now() + chrono::Duration::days(1);
+    let expiring = session
+        .set_slot_expiry(
+            &key_id,
+            SecretSlot::A,
+            &SlotExpiry {
+                expires_at: Some(at),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(expiring.slots.unwrap().a.expires_at.is_some());
+    let password = session.subject(&person).await.unwrap().credentials[0]
+        .id
+        .to_string();
+    let replaced = session
+        .replace_password(
+            &password,
+            &ReplacePassword {
+                password: "another horse battery".into(),
+                id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let revoked = session
+        .revoke_credential(
+            &replaced.id.to_string(),
+            &RevokeCredential {
+                reason: Some("left".into()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoked.revoked_reason.as_deref(), Some("left"));
+
+    // Metadata patches, refused when the entity tag is stale.
+    let path = format!("/v1/subjects/{service}");
+    let before = session
+        .subject(&service)
+        .await
+        .unwrap()
+        .subject
+        .metadata_etag;
+    let patched = session
+        .patch_metadata(&path, &json!({"team": "ops"}), Some(&before))
+        .await
+        .unwrap();
+    assert_eq!(patched["metadata"], json!({"team": "ops"}));
+    let stale = session
+        .patch_metadata(&path, &json!({"team": "web"}), Some(&before))
+        .await
+        .unwrap_err();
+    assert!(matches!(stale, Error::Api { status: 412, .. }), "{stale:?}");
+
+    // OIDC clients.
+    let definition: OidcClientDefinition = serde_json::from_value(json!({
+        "kind": "confidential",
+        "redirect_uris": ["https://grafana.example/login/generic_oauth"],
+        "audience": "grafana",
+    }))
+    .unwrap();
+    session
+        .put_oidc_client("grafana", &definition)
+        .await
+        .unwrap();
+    assert!(
+        session
+            .oidc_clients()
+            .await
+            .unwrap()
+            .iter()
+            .any(|c| c.id == "grafana")
+    );
+    let secret = session.new_client_secret("grafana").await.unwrap();
+    assert_ne!(secret.client_secret, "");
+    assert!(session.oidc_client("grafana").await.unwrap().has_secret);
+    let disabled = session.disable_oidc_client("grafana").await.unwrap();
+    assert!(disabled.disabled_at.is_some());
+
+    // Signing keys: listed, and a revocation of an unknown one refused.
+    assert_ne!(session.signing_keys().await.unwrap(), Vec::new());
+    let unknown = session.revoke_signing_key("no-such-key").await.unwrap_err();
+    assert!(
+        matches!(unknown, Error::Api { status: 404, .. }),
+        "{unknown:?}"
+    );
+
+    // Access requests: none yet.
+    let requests = session
+        .access_requests(&AccessRequestQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(requests.access_requests, Vec::new());
+
+    // Paging follows every page.
+    let all = session
+        .all_pages(
+            "/v1/subjects",
+            &SubjectQuery {
+                limit: Some(1),
+                ..SubjectQuery::default()
+            },
+            "subjects",
+        )
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 3, "{all:?}");
+
+    // Personal data, then erasure.
+    let report = session.personal_data(&person).await.unwrap();
+    assert_eq!(report.memberships.len(), 1);
+    let erased = session.erase_subject(&person).await.unwrap();
+    assert_eq!(erased.state, SubjectState::Erased);
+}
+
+/// A command whose session was revoked elsewhere ends with the
+/// not-signed-in error (exit 3), not as a refused request.
+// r[verify item.cli.exit-codes]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_session_is_not_signed_in() {
+    let (app, base) = TestApp::serving(|_, _| {}).await;
+    operator(&app).await;
+    let store = Arc::new(MemoryStore::default());
+    let mut session = password_login(&base, &store).await;
+    let revoked = app
+        .control(
+            Method::POST,
+            "/v1/sessions/revoke",
+            Some(json!({"session": session.id()})),
+        )
+        .await;
+    assert!(revoked.status.is_success(), "{:?}", revoked.body);
+    let error = session
+        .tenants(&konklav_api::TenantQuery::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::NotSignedIn(_)), "{error:?}");
+    assert_eq!(error.code(), 3);
+}
