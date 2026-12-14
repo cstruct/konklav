@@ -32,6 +32,9 @@ key-file paths in the config are relative to it.
 | `KONKLAV_PROFILE` | The profile to use when `--profile` isn't given. |
 | `KONKLAV_CONFIG_DIR` | The directory holding the CLI's `config.styx`, instead of the platform's configuration directory. |
 | `KONKLAV_SECRET_KEY` | The secret of the key named by `konklav login --secret-key KEY_ID`. Without it, the secret is read from the first line of standard input. |
+| `KONKLAV_URL` | The issuer `konklav login` saves in the profile when `--url` isn't given, for CI. |
+| `KONKLAV_CONTROL_URL` | The control plane's base URL `konklav login` saves when `--control-url` isn't given. |
+| `KONKLAV_OUTPUT` | `json` prints every result as JSON, as `--json` does; `table` or empty leaves output as tables. Anything else is a usage error. |
 
 See [`items/cli`](../../items/cli/README.md).
 

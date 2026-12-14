@@ -39,7 +39,7 @@ A [role](../nomenclature.md#authorization) is a set of policies, each
 allowing or denying an action:
 
 ```sh
-konklav roles put acme editor --data '{
+konklav roles put editor --tenant acme --data '{
   "policies": [
     {"action": "document:read", "effect": "allow"},
     {"action": "document:write", "effect": "allow"}
@@ -55,17 +55,11 @@ a password, and make it a member of `acme`:
 ```sh
 BEA=$(konklav subjects create --kind human --json | jq -r .id)
 
-konklav api POST /v1/subjects/$BEA/credentials --data '{
-  "kind": "password", "identifier": "bea@example.com",
-  "password": "a long passphrase for bea"
-}' > /dev/null
+echo 'a long passphrase for bea' | konklav credentials add $BEA \
+  --kind password --identifier bea@example.com --password-stdin > /dev/null
 
-MEMBERSHIP=$(konklav api PUT /v1/memberships/$(uuidgen | tr A-Z a-z) \
-  --data "{\"subject\": \"$BEA\", \"tenant\": \"acme\"}" | jq -r .id)
+MEMBERSHIP=$(konklav memberships create --tenant acme --subject $BEA --json | jq -r .id)
 ```
-
-Every create on the control plane takes an id you choose, so repeating a
-step with the same id changes nothing. Here `uuidgen` picks one.
 
 In a real deployment people usually arrive through an
 invite (`konklav invites create`, which a [delivery worker](../../examples/README.md#the-delivery-worker) sends) or an
@@ -207,7 +201,7 @@ In the shell where you ran steps 1 to 5, remove the assignment while
 `app.py` is running:
 
 ```sh
-konklav assignments remove $ASSIGNMENT
+konklav assignments remove $ASSIGNMENT --yes
 ```
 
 Within a second or two, `app.py` prints:

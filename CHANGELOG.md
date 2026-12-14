@@ -27,7 +27,10 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - `oidc_provider.published_key_files` publishes more P-256 or RSA keys in JWKS without signing ID tokens, so ID-token keys rotate like access-token keys: publish the next key, switch to it, and keep the previous one published while its ID tokens are in use. [Rotating signing keys](docs/guides/key-rotation.md) walks through both.
 - The `rate_limits` section sets the login rate limits: failures per identifier and per address, codes sent, TOTP failures and passkey logins started, each a list of windows. Left out, each keeps today's values. `serve` and `check-config` refuse a limit with no windows, a window outside 1 second to 30 days, or a count below one.
 - `examples/deployment` has an OpenTelemetry Collector config that serves Konklav's metrics for Prometheus (`docker compose --profile metrics`). The new [metrics reference](docs/reference/metrics.md) lists every metric and its Prometheus name, and the [metrics guide](docs/guides/metrics.md) says what to watch.
-
+- The operator CLI covers the rest of the common control plane: `memberships list|get|create|end|set-facts`; `credentials list|add|revoke|replace|rotate|set-expiry|set-mfa`, printing a secret key's secrets or a generated password once; `access-requests list|get|approve|deny`; `entitlements SUBJECT [--tenant] [--action]`; `templates list|get|put` and `catalog get|put`; `tenants set-facts` and `set-key`; `clients list|get|put|disable|secret`; `signing-keys list|revoke`; `subjects erase` and `personal-data`; `metadata patch` for any object with metadata, with `--if-match`; and `--metadata` on `tenants create`, `subjects create` and `memberships create`.
+- `konklav profiles list|use|show|delete`, and `konklav completions bash|zsh|fish|powershell`.
+- `--all` on every paged list follows every page, printing one array with `--json`; `--jsonl` prints a row per line.
+- `KONKLAV_URL`, `KONKLAV_CONTROL_URL` and `KONKLAV_OUTPUT=json` configure the CLI from the environment, for CI.
 ### Changed
 
 - Keys in `tokens.published_key_files` and `oidc_provider.published_key_files` may be public keys alone (SPKI PEM), so the next key's private half needn't be deployed before it signs.
@@ -41,6 +44,13 @@ Each release that adds database migrations says so under Upgrading. Run `konklav
 - The console's forms keep their button disabled until required fields are filled, say "Saved." when a save succeeds and show failures beside the form that failed. Explaining a subject's entitlements waits for the form to be submitted instead of asking Konklav on every keystroke.
 - The console confirms destructive actions in its own dialog, which says what ends; break-glass marking now asks too, and revoking sessions by filter names the filter and how many sessions match.
 - The console has copy buttons on ids and one-time secrets, labels times as UTC with the local time on hover, shows keyboard focus, folds its navigation into a menu on narrow screens, and remembers a light, dark or system colour scheme.
+- The operator CLI asks before it removes, revokes, ends, disables, suspends or replaces anything, naming what will change, and for `sessions revoke --subject` or `--credential`, how many sessions. `--yes` (`-y`) answers for scripts; without a terminal and without `--yes`, such commands exit with 2 before sending anything. `subjects erase` asks for the subject's id to be typed back.
+- The operator CLI exits with 5, not 1, when something on the operator's computer fails (the credential store, the configuration directory, a file), and with 3 from every command when Konklav refuses a token even after a refresh. Konklav's error details, such as a failed batch's `operation`, are printed under its message.
+- `konklav roles get` prints the role and a table of its policies, assignment tables show each role's key beside its id, and `assignments remove` says when there was no such assignment.
+
+### Deprecated
+
+- Operator CLI forms, which keep working until the next major release with a note on standard error: `roles list TENANT` and `roles get|put|delete TENANT KEY` (use `--tenant TENANT`), `assignments list SUBJECT` (use `--subject`), `subjects set-mfa` (use `credentials set-mfa`), `--before` (use `--after`) and `invites create --expires-in-hours N` (use `--expires-in`, such as `48h` or `7d`).
 
 ### Upgrading
 

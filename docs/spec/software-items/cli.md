@@ -48,13 +48,37 @@ request, and MUST stop listening once it has one or after its timeout.
 
 r[item.cli.exit-codes]
 The CLI MUST exit with 0 on success, 1 on an error Konklav answered (with
-its problem printed to standard error), 2 on a usage error, 3 when it is
-not signed in or its session has ended, and 4 when it couldn't reach
-Konklav.
+its problem, and any details its error body carries, printed to standard
+error) or when the operator declined a confirmation, 2 on a usage error, 3
+when it is not signed in or its session has ended, 4 when it couldn't reach
+Konklav, and 5 when a local resource, such as the credential store, the
+configuration directory or a file, failed. A token Konklav refuses even
+after a refresh MUST count as the session having ended, whatever the
+command.
 
 r[item.cli.json]
 Every command that prints a result MUST offer `--json`, which prints the
 result as JSON on standard output and nothing else there.
+
+r[item.cli.all-pages]
+Every command that lists a paged collection MUST offer `--all`, which
+follows each page's `next` until there is none. With `--json` it MUST print
+the rows of every page as one JSON array.
+
+## Safety
+
+r[item.cli.confirm]
+A command that removes, revokes, ends, disables, suspends or replaces
+something MUST ask for confirmation on the terminal before it sends the
+change, naming what it will change, unless `--yes` is given. Without a
+terminal and without `--yes`, it MUST fail with a usage error before it
+sends anything, so that a script never waits for an answer. Erasing a
+subject MUST ask for the subject's id to be typed back.
+
+r[item.cli.deprecated-forms]
+When a command's arguments or flags are renamed, the old form MUST keep
+working until the next major release, and MUST print a note naming its
+replacement on standard error when used.
 
 ## Invites
 
